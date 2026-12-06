@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https:;" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Unique Gym" />
+  <title>Unique Gym — Member App</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./css/tailwind.css" />
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+
+  <!-- Top Mobile Header -->
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 py-3.5">
+    <div class="max-w-md mx-auto flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <img src="./icons/icon-192.png" alt="Unique Gym" class="w-10 h-10 rounded-xl border border-emerald-500/40 shrink-0" />
+        <div class="min-w-0">
+          <h1 class="text-base font-bold text-white leading-tight truncate">Unique Gym</h1>
+          <p class="text-xs text-emerald-400 font-medium truncate">Owner: Gagan · Member Portal</p>
+        </div>
+      </div>
+      <div id="pwa-connection-pill" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border bg-amber-500/15 border-amber-500/35 text-amber-300 shrink-0">
+        <span id="pwa-connection-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+        <span id="pwa-connection-text">Connecting</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="flex-1 w-full max-w-md mx-auto px-4 py-5 space-y-4">
+
+    <!-- Install App Banner (Android prompt or iOS Add to Home Screen) -->
+    <div id="install-banner" class="hidden rounded-2xl bg-gradient-to-r from-emerald-950/90 to-slate-900 border border-emerald-500/35 p-4 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <p class="text-sm font-bold text-white">Install Unique Gym App</p>
+        <p id="install-banner-sub" class="text-xs text-emerald-200/80 mt-0.5">Add to your phone for one-tap access.</p>
+      </div>
+      <button id="btn-install-app" type="button"
+        class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
+        Install Unique Gym App
+      </button>
+    </div>
+
+    <!-- Unconfigured API Warning (if opened directly without scanning QR) -->
+    <div id="api-missing-banner" class="hidden rounded-2xl bg-amber-950/50 border border-amber-500/40 p-4 space-y-3">
+      <div>
+        <p class="text-sm font-bold text-amber-200">Scan Reception QR Code</p>
+        <p class="text-xs text-amber-200/80 mt-1">
+          Please scan the QR code at Unique Gym reception to auto-connect, or paste the Gym Database URL / Deployment ID below.
+        </p>
+      </div>
+      <form id="form-manual-api" class="flex gap-2">
+        <input id="manual-api-input" type="text" placeholder="Paste Deployment ID or /exec URL"
+          class="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-500" />
+        <button type="submit" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500 text-slate-950">Connect</button>
+      </form>
+    </div>
+
+    <!-- Live Gym Timings Strip -->
+    <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4">
+      <div class="flex items-center justify-between mb-2.5">
+        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Live Gym Timings</span>
+        <button id="btn-pwa-refresh" type="button" class="text-xs font-semibold text-emerald-400 hover:text-emerald-300">
+          Refresh
+        </button>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
+          <div class="text-[11px] text-slate-400">Morning</div>
+          <div id="pwa-morning-timing" class="text-xs font-bold text-white mt-0.5">5:30 AM - 10:30 AM</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
+          <div class="text-[11px] text-slate-400">Evening</div>
+          <div id="pwa-evening-timing" class="text-xs font-bold text-white mt-0.5">4:30 PM - 10:00 PM</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Two Tabs Navigation -->
+    <div class="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-900 border border-slate-800">
+      <button id="tab-btn-signup" type="button"
+        class="py-2.5 px-3 rounded-xl text-xs font-bold transition bg-emerald-500 text-slate-950 shadow">
+        New Member Sign-Up
+      </button>
+      <button id="tab-btn-check" type="button"
+        class="py-2.5 px-3 rounded-xl text-xs font-bold transition text-slate-300 hover:text-white">
+        Check Membership
+      </button>
+    </div>
+
+    <!-- ==================== TAB 1: NEW MEMBER SIGN-UP ==================== -->
+    <section id="tab-signup" class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 space-y-4">
+      <div>
+        <h2 class="text-base font-bold text-white">Register at Unique Gym</h2>
+        <p class="text-xs text-slate-400 mt-0.5">Choose a 1 Month or 3 Months plan. Activation is completed at reception.</p>
+      </div>
+
+      <!-- Registration Success Box -->
+      <div id="signup-success-box" class="hidden rounded-xl bg-emerald-500/15 border border-emerald-500/40 p-4 space-y-2">
+        <div class="flex items-center gap-2 text-emerald-300 font-bold text-sm">
+          <span>✓</span>
+          <span>Registration Submitted!</span>
+        </div>
+        <p class="text-xs text-emerald-100 leading-relaxed">
+          Registration submitted! Meet Gagan at Unique Gym reception to activate.
+        </p>
+        <button id="btn-signup-another" type="button" class="text-xs font-semibold text-emerald-300 underline pt-1">
+          Submit another registration
+        </button>
+      </div>
+
+      <form id="form-member-signup" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Full Name *</label>
+          <input id="signup-name" type="text" required autocomplete="name" placeholder="Enter your full name"
+            class="w-full px-3.5 py-3 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Phone Number *</label>
+          <input id="signup-phone" type="tel" required autocomplete="tel" placeholder="10-digit mobile number"
+            class="w-full px-3.5 py-3 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Email (Optional)</label>
+          <input id="signup-email" type="email" autocomplete="email" placeholder="you@example.com"
+            class="w-full px-3.5 py-3 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-2">Select Membership Plan *</label>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="cursor-pointer">
+              <input type="radio" name="signup-plan" value="1 Month" checked class="peer sr-only" />
+              <div class="p-3.5 rounded-xl bg-slate-950 border border-slate-700 peer-checked:border-emerald-500 peer-checked:bg-emerald-500/10 transition">
+                <div class="text-xs font-bold text-white">1 Month</div>
+                <div id="signup-fee-1m" class="text-lg font-extrabold text-emerald-400 mt-0.5">₹1,200</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">30 Days Access</div>
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="signup-plan" value="3 Months" class="peer sr-only" />
+              <div class="p-3.5 rounded-xl bg-slate-950 border border-slate-700 peer-checked:border-emerald-500 peer-checked:bg-emerald-500/10 transition">
+                <div class="text-xs font-bold text-white">3 Months</div>
+                <div id="signup-fee-3m" class="text-lg font-extrabold text-teal-400 mt-0.5">₹3,000</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">90 Days Access</div>
+              </div>
+            </label>
+          </div>
+          <p id="signup-dates-preview" class="text-xs text-slate-400 mt-2"></p>
+        </div>
+
+        <button id="btn-submit-signup" type="submit"
+          class="w-full py-3.5 px-4 rounded-xl text-sm font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-50 flex items-center justify-center gap-2 transition">
+          <span id="signup-spinner" class="hidden spinner w-4 h-4"></span>
+          <span>Submit Registration</span>
+        </button>
+      </form>
+    </section>
+
+    <!-- ==================== TAB 2: CHECK MEMBERSHIP ==================== -->
+    <section id="tab-check" class="hidden rounded-2xl bg-slate-900/90 border border-slate-800 p-5 space-y-4">
+      <div>
+        <h2 class="text-base font-bold text-white">Check Membership Status</h2>
+        <p class="text-xs text-slate-400 mt-0.5">Enter your registered phone number to view your plan, expiry date &amp; live gym timings.</p>
+      </div>
+
+      <form id="form-check-membership" class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Registered Phone Number</label>
+          <input id="check-phone" type="tel" required placeholder="Enter 10-digit phone number"
+            class="w-full px-3.5 py-3 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+        </div>
+        <button id="btn-check-status" type="submit"
+          class="w-full py-3 px-4 rounded-xl text-sm font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-50 flex items-center justify-center gap-2 transition">
+          <span id="check-spinner" class="hidden spinner w-4 h-4"></span>
+          <span>Check Status</span>
+        </button>
+      </form>
+
+      <!-- Membership Result Card -->
+      <div id="check-result" class="hidden"></div>
+    </section>
+
+  </main>
+
+  <footer class="py-4 text-center text-[11px] text-slate-500">
+    Unique Gym · Managed by Gagan
+  </footer>
+
+  <!-- iOS Install Guide Modal -->
+  <div id="modal-ios-guide" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm items-end sm:items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-sm p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">Install on iPhone / iPad</h3>
+        <button id="btn-close-ios-guide" type="button" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+      <ol class="space-y-3 text-xs text-slate-200 list-decimal list-inside leading-relaxed">
+        <li>Open this page in <strong>Safari</strong>.</li>
+        <li>Tap the <strong>Share</strong> icon (square with an upward arrow) at the bottom of Safari.</li>
+        <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+        <li>Tap <strong>Add</strong> in the top-right corner to install <strong>Unique Gym</strong>.</li>
+      </ol>
+      <button id="btn-ios-got-it" type="button" class="w-full py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950">
+        Got it
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="pwa-toast-container" class="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-sm flex flex-col gap-2"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

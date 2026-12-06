@@ -1,0 +1,23 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body {
+    @apply bg-slate-950 text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.spinner {
+  border: 2.5px solid rgba(148, 163, 184, 0.25);
+  border-top-color: #10b981;
+  border-radius: 9999px;
+  animation: ug-spin 0.7s linear infinite;
+}
+
+@keyframes ug-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

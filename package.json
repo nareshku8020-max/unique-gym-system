@@ -1,0 +1,57 @@
+{
+  "name": "unique-gym-management-system",
+  "version": "1.0.0",
+  "description": "Unique Gym Management System (Owner: Gagan) — Windows Desktop App (Electron) + Member Mobile PWA",
+  "main": "main.js",
+  "author": "Gagan - Unique Gym",
+  "license": "ISC",
+  "scripts": {
+    "start": "electron .",
+    "build:css": "tailwindcss -i ./src/input.css -o ./renderer/css/tailwind.css --minify && tailwindcss -i ./src/member-input.css -o ./member-app/css/tailwind.css --minify",
+    "build": "electron-builder --win nsis",
+    "pack": "electron-builder --dir"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
+    "tailwindcss": "^3.4.17"
+  },
+  "build": {
+    "appId": "com.uniquegym.management",
+    "productName": "Unique Gym Management System",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Unique-Gym-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Unique Gym Management System"
+    }
+  }
+}

@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https:;" />
+  <title>Unique Gym Management System</title>
+  <link rel="stylesheet" href="./css/tailwind.css" />
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen overflow-hidden flex">
+
+  <!-- ==================== SIDEBAR ==================== -->
+  <aside class="w-64 shrink-0 bg-slate-900/95 border-r border-slate-800 flex flex-col">
+    <!-- Brand -->
+    <div class="px-5 py-5 border-b border-slate-800 flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20 shrink-0">
+        <svg class="w-6 h-6 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11" />
+        </svg>
+      </div>
+      <div class="min-w-0">
+        <h1 class="text-base font-bold tracking-tight text-white truncate">Unique Gym</h1>
+        <p class="text-xs text-emerald-400 font-medium truncate">Owner: Gagan</p>
+      </div>
+    </div>
+
+    <!-- Nav Items -->
+    <nav class="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+      <button type="button" data-nav-view="dashboard"
+        class="nav-item active w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white border border-transparent transition">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0h6" />
+        </svg>
+        <span>Dashboard</span>
+      </button>
+
+      <button type="button" data-nav-view="pending"
+        class="nav-item w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white border border-transparent transition">
+        <span class="flex items-center gap-3 min-w-0">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+          </svg>
+          <span class="truncate">New Members</span>
+        </span>
+        <span id="pending-nav-badge" class="hidden px-2 py-0.5 text-xs font-bold rounded-full bg-amber-500 text-slate-950">0</span>
+      </button>
+
+      <button type="button" data-nav-view="members"
+        class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white border border-transparent transition">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span>Members</span>
+      </button>
+
+      <button type="button" data-nav-view="payments"
+        class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white border border-transparent transition">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+        </svg>
+        <span>Payments</span>
+      </button>
+
+      <button type="button" data-nav-view="attendance"
+        class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white border border-transparent transition">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+        </svg>
+        <span>Attendance</span>
+      </button>
+
+      <div class="pt-3 mt-3 border-t border-slate-800/80 space-y-1">
+        <button type="button" data-nav-view="qr"
+          class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white border border-transparent transition">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 3h3m3 0h-3m0 0v3m0-3v-3" />
+          </svg>
+          <span>Member App QR</span>
+        </button>
+
+        <button type="button" data-nav-view="owner"
+          class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white border border-transparent transition">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+          <span>Owner Controls</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Footer Info -->
+    <div class="p-4 border-t border-slate-800 bg-slate-950/40 text-xs text-slate-400">
+      <div class="font-medium text-slate-300">Plans: 1 Month &amp; 3 Months</div>
+      <div class="mt-0.5 text-slate-500">Google Sheets Live Sync</div>
+    </div>
+  </aside>
+
+  <!-- ==================== MAIN SHELL ==================== -->
+  <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
+
+    <!-- Top Header -->
+    <header class="h-16 shrink-0 bg-slate-900/90 border-b border-slate-800 px-6 flex items-center justify-between gap-4">
+      <div class="min-w-0">
+        <div class="flex items-center gap-3">
+          <h2 class="text-lg font-bold text-white tracking-tight">Unique Gym</h2>
+          <span class="hidden sm:inline-block h-4 w-px bg-slate-700"></span>
+          <span id="live-clock" class="text-xs text-slate-400 font-medium truncate">Loading date &amp; time...</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 shrink-0">
+        <!-- Database Status Pill -->
+        <div id="db-status-pill" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border bg-amber-500/15 border-amber-500/40 text-amber-300">
+          <span id="db-status-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="db-status-text">Not Configured</span>
+        </div>
+
+        <!-- Refresh Data -->
+        <button id="btn-refresh-data" type="button"
+          class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 disabled:opacity-50 transition">
+          <svg id="refresh-spinner" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span>Refresh Data</span>
+        </button>
+
+        <!-- Database Settings -->
+        <button id="btn-open-settings" type="button"
+          class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span>Settings</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Global Sync Bar -->
+    <div id="global-sync-bar" class="hidden items-center justify-center gap-2.5 px-4 py-2 bg-emerald-950/80 border-b border-emerald-500/30 text-xs font-medium text-emerald-200">
+      <span class="spinner w-3.5 h-3.5 inline-block"></span>
+      <span id="global-sync-text">Syncing with Google Sheets...</span>
+    </div>
+
+    <!-- Scrollable Content Workspace -->
+    <main class="flex-1 overflow-y-auto p-6">
+
+      <!-- ==================== A. DASHBOARD ==================== -->
+      <section data-view-section="dashboard" class="space-y-6 fade-in">
+        <!-- 6 KPI Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+          <div class="p-4 rounded-2xl bg-slate-900/90 border border-slate-800">
+            <p class="text-xs font-medium text-slate-400">Total Members</p>
+            <p id="kpi-total-members" class="text-2xl font-bold text-white mt-1.5">0</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900/90 border border-emerald-500/25">
+            <p class="text-xs font-medium text-emerald-400">Active Members</p>
+            <p id="kpi-active-members" class="text-2xl font-bold text-emerald-300 mt-1.5">0</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900/90 border border-amber-500/25">
+            <p class="text-xs font-medium text-amber-400">New Pending Sign-Ups</p>
+            <p id="kpi-pending-members" class="text-2xl font-bold text-amber-300 mt-1.5">0</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900/90 border border-rose-500/25">
+            <p class="text-xs font-medium text-rose-400">Expiring in 7 Days</p>
+            <p id="kpi-expiring-members" class="text-2xl font-bold text-rose-300 mt-1.5">0</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900/90 border border-sky-500/25">
+            <p class="text-xs font-medium text-sky-400">Monthly Revenue</p>
+            <p id="kpi-monthly-revenue" class="text-2xl font-bold text-sky-300 mt-1.5">₹0</p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900/90 border border-violet-500/25">
+            <p class="text-xs font-medium text-violet-400">Today's Check-ins</p>
+            <p id="kpi-todays-checkins" class="text-2xl font-bold text-violet-300 mt-1.5">0</p>
+          </div>
+        </div>
+
+        <!-- Live Gym Timings & Fees Card -->
+        <div class="rounded-2xl bg-gradient-to-r from-slate-900 via-slate-900 to-emerald-950/30 border border-slate-800 p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 class="text-base font-bold text-white">Live Gym Timings &amp; Fees</h3>
+              <p class="text-xs text-slate-400">Synced live from Google Sheets Settings (1 Month &amp; 3 Months plans)</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Live Settings</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800">
+              <div class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Morning Timing</div>
+              <div id="dash-morning-timing" class="text-base font-bold text-white mt-1">5:30 AM - 10:30 AM</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800">
+              <div class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Evening Timing</div>
+              <div id="dash-evening-timing" class="text-base font-bold text-white mt-1">4:30 PM - 10:00 PM</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800">
+              <div class="text-xs text-emerald-400 uppercase tracking-wider font-semibold">1 Month Fee (+30d)</div>
+              <div id="dash-one-month-fee" class="text-xl font-bold text-emerald-300 mt-1">₹1,200</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800">
+              <div class="text-xs text-teal-400 uppercase tracking-wider font-semibold">3 Months Fee (+90d)</div>
+              <div id="dash-three-month-fee" class="text-xl font-bold text-teal-300 mt-1">₹3,000</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Two Quick Lists: Pending Mobile Sign-Ups + Expiring Soon -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <!-- Pending Mobile Sign-ups -->
+          <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 flex flex-col">
+            <div class="flex items-center justify-between gap-2 mb-4">
+              <div>
+                <h3 class="text-base font-bold text-white">New Mobile Sign-Ups (Pending)</h3>
+                <p class="text-xs text-slate-400">Quick approve members registered via the Mobile App</p>
+              </div>
+              <button id="btn-dash-view-pending" type="button" class="text-xs font-semibold text-amber-300 hover:text-amber-200">
+                View All →
+              </button>
+            </div>
+            <div id="dash-pending-list" class="space-y-2.5 flex-1"></div>
+          </div>
+
+          <!-- Expiring Soon -->
+          <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 flex flex-col">
+            <div class="flex items-center justify-between gap-2 mb-4">
+              <div>
+                <h3 class="text-base font-bold text-white">Expiring Soon (Within 7 Days)</h3>
+                <p class="text-xs text-slate-400">One-click WhatsApp renewal reminder</p>
+              </div>
+              <span class="text-xs font-medium text-rose-300">Next 7 Days</span>
+            </div>
+            <div id="dash-expiring-list" class="space-y-2.5 flex-1"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== B. NEW MEMBERS (PENDING APPROVALS) ==================== -->
+      <section data-view-section="pending" class="hidden space-y-5 fade-in">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 class="text-xl font-bold text-white">New Members (Pending Approvals)</h2>
+            <p class="text-sm text-slate-400">Members who registered using the Unique Gym Mobile PWA</p>
+          </div>
+          <span id="pending-total-label" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+            0 pending requests
+          </span>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-slate-950/70 text-xs uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th class="px-4 py-3.5 font-semibold">Member</th>
+                  <th class="px-4 py-3.5 font-semibold">Phone</th>
+                  <th class="px-4 py-3.5 font-semibold">Selected Plan</th>
+                  <th class="px-4 py-3.5 font-semibold">Join Date</th>
+                  <th class="px-4 py-3.5 font-semibold">Status</th>
+                  <th class="px-4 py-3.5 font-semibold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="pending-table-body" class="divide-y divide-slate-800/80 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== C. MEMBERS ==================== -->
+      <section data-view-section="members" class="hidden space-y-5 fade-in">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 class="text-xl font-bold text-white">Members Directory</h2>
+            <p id="members-count-label" class="text-sm text-slate-400">Showing 0 of 0 members</p>
+          </div>
+          <button id="btn-open-add-member" type="button"
+            class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/15 transition">
+            <span>+ Add Member</span>
+          </button>
+        </div>
+
+        <!-- Search & Filters -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-3 p-4 rounded-2xl bg-slate-900/90 border border-slate-800">
+          <div class="md:col-span-2">
+            <input id="members-search" type="text" placeholder="Search by name, phone, or Member ID..."
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <select id="members-status-filter"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500">
+              <option value="All">All Statuses</option>
+              <option value="Active">Active</option>
+              <option value="Pending">Pending</option>
+              <option value="Expired">Expired</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
+          <div>
+            <select id="members-plan-filter"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500">
+              <option value="All">All Plans</option>
+              <option value="1 Month">1 Month</option>
+              <option value="3 Months">3 Months</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Members Table -->
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-slate-950/70 text-xs uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th class="px-4 py-3.5 font-semibold">Member</th>
+                  <th class="px-4 py-3.5 font-semibold">Phone</th>
+                  <th class="px-4 py-3.5 font-semibold">Plan</th>
+                  <th class="px-4 py-3.5 font-semibold">Dates</th>
+                  <th class="px-4 py-3.5 font-semibold">Status</th>
+                  <th class="px-4 py-3.5 font-semibold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="members-table-body" class="divide-y divide-slate-800/80 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== E. PAYMENTS ==================== -->
+      <section data-view-section="payments" class="hidden space-y-6 fade-in">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 class="text-xl font-bold text-white">Payments &amp; Revenue</h2>
+            <p class="text-sm text-slate-400">Log membership fees and review payment history</p>
+          </div>
+          <div class="px-4 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-right">
+            <div class="text-[11px] uppercase tracking-wider font-semibold text-emerald-400">Total Revenue</div>
+            <div id="payments-total-revenue" class="text-xl font-bold text-emerald-300">₹0</div>
+          </div>
+        </div>
+
+        <!-- Log Payment Form -->
+        <form id="form-log-payment" class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-base font-bold text-white">Log New Payment</h3>
+            <div class="flex items-center gap-2">
+              <button id="btn-pay-preset-1m" type="button"
+                class="px-3 py-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 transition">
+                <span id="pay-preset-1m-label">1 Month (₹1,200)</span>
+              </button>
+              <button id="btn-pay-preset-3m" type="button"
+                class="px-3 py-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-teal-300 border border-slate-700 transition">
+                <span id="pay-preset-3m-label">3 Months (₹3,000)</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div class="lg:col-span-2">
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">Member</label>
+              <select id="pay-member-select" required
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500">
+                <option value="">Select Member...</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">Amount (₹)</label>
+              <input id="pay-amount" type="number" min="1" step="1" required placeholder="e.g. 1200"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">Payment Method</label>
+              <select id="pay-method"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500">
+                <option value="Cash">Cash</option>
+                <option value="UPI">UPI</option>
+                <option value="Card">Card</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">Payment Date</label>
+              <input id="pay-date" type="date" required
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+            <div class="flex-1">
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">Notes (Optional)</label>
+              <input id="pay-notes" type="text" placeholder="e.g. 1 Month Renewal / UPI Ref #..."
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+            </div>
+            <button id="btn-submit-payment" type="submit"
+              class="px-5 py-2.5 rounded-xl text-sm font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-50 transition">
+              Record Payment
+            </button>
+          </div>
+        </form>
+
+        <!-- Payment History Table -->
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden">
+          <div class="p-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-white">Payment History</h3>
+              <p id="payments-filtered-summary" class="text-xs text-slate-400">0 total records</p>
+            </div>
+            <input id="payments-search" type="text" placeholder="Search payments by member, method, date, or notes..."
+              class="w-full sm:w-80 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-slate-950/70 text-xs uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th class="px-4 py-3.5 font-semibold">Payment ID</th>
+                  <th class="px-4 py-3.5 font-semibold">Member</th>
+                  <th class="px-4 py-3.5 font-semibold">Amount</th>
+                  <th class="px-4 py-3.5 font-semibold">Method</th>
+                  <th class="px-4 py-3.5 font-semibold">Date</th>
+                  <th class="px-4 py-3.5 font-semibold">Notes</th>
+                </tr>
+              </thead>
+              <tbody id="payments-table-body" class="divide-y divide-slate-800/80 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== F. ATTENDANCE ==================== -->
+      <section data-view-section="attendance" class="hidden space-y-6 fade-in">
+        <div>
+          <h2 class="text-xl font-bold text-white">Daily Attendance</h2>
+          <p class="text-sm text-slate-400">Fast one-click check-in for active members (prevents duplicate check-ins on the same day)</p>
+        </div>
+
+        <!-- Fast Check-in Panel -->
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h3 class="text-base font-bold text-white">Quick Check-In (Active Members)</h3>
+            <input id="attendance-checkin-search" type="text" placeholder="Type member name, phone, or ID for instant check-in..."
+              class="w-full sm:w-96 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div id="attendance-quick-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+        </div>
+
+        <!-- Attendance Log Table -->
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden">
+          <div class="p-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-white">Attendance Log</h3>
+              <p id="attendance-log-count" class="text-xs text-slate-400">0 check-ins</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="attendance-date-filter" type="date"
+                class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-500" />
+              <button id="btn-att-today" type="button"
+                class="px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+                Today
+              </button>
+              <button id="btn-att-all" type="button"
+                class="px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+                All Dates
+              </button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-slate-950/70 text-xs uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th class="px-4 py-3.5 font-semibold">Log ID</th>
+                  <th class="px-4 py-3.5 font-semibold">Member</th>
+                  <th class="px-4 py-3.5 font-semibold">Date</th>
+                  <th class="px-4 py-3.5 font-semibold">Check-In Time</th>
+                  <th class="px-4 py-3.5 font-semibold text-right">Owner Action</th>
+                </tr>
+              </thead>
+              <tbody id="attendance-table-body" class="divide-y divide-slate-800/80 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== G. MEMBER APP QR CODE ==================== -->
+      <section data-view-section="qr" class="hidden space-y-6 fade-in">
+        <div>
+          <h2 class="text-xl font-bold text-white">Member App QR Code</h2>
+          <p class="text-sm text-slate-400">Generate a scannable reception QR code that connects members automatically to your Google Sheets database</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <!-- Configuration Card -->
+          <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-6 space-y-4">
+            <h3 class="text-base font-bold text-white">Hosted Member App URL (GitHub Pages)</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Enter your hosted <code class="text-emerald-300">member-app/</code> URL. The system automatically appends
+              <code class="text-emerald-300">?api=&lt;encoded-API-URL&gt;</code> so scanning connects members to Google Sheets immediately.
+            </p>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">GitHub Pages URL</label>
+              <div class="flex gap-2">
+                <input id="qr-member-app-url" type="url"
+                  placeholder="https://YOUR_USERNAME.github.io/unique-gym-app/member-app/"
+                  class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+                <button id="btn-generate-qr" type="button"
+                  class="px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
+                  Generate
+                </button>
+              </div>
+            </div>
+
+            <div id="qr-api-warning" class="hidden p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300">
+              No Google Apps Script API URL is saved yet. Configure Database Settings first so the QR code auto-connects members.
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Generated QR Link</span>
+                <button id="btn-copy-qr-link" type="button" class="text-xs font-semibold text-emerald-400 hover:text-emerald-300">
+                  Copy Link
+                </button>
+              </div>
+              <p id="qr-generated-url" class="text-xs font-mono text-slate-300 break-all">
+                Enter your hosted GitHub Pages Member App URL above to generate QR.
+              </p>
+            </div>
+          </div>
+
+          <!-- Scannable QR Poster Preview -->
+          <div class="rounded-2xl bg-gradient-to-b from-slate-900 to-slate-950 border border-emerald-500/30 p-6 text-center space-y-4">
+            <span class="inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              Unique Gym · Owner: Gagan
+            </span>
+
+            <div class="mx-auto w-72 h-72 rounded-2xl bg-white p-4 flex items-center justify-center shadow-2xl">
+              <img id="qr-code-image" alt="Unique Gym Member App QR Code" class="hidden w-full h-full object-contain" />
+              <div id="qr-code-placeholder" class="text-slate-500 text-xs px-4">
+                Enter your GitHub Pages Member App URL to generate the scannable QR code.
+              </div>
+            </div>
+
+            <div>
+              <h3 class="text-lg font-bold text-white">Scan to Download Unique Gym App &amp; Register</h3>
+              <p class="text-xs text-slate-400 mt-1">Display this poster at reception for instant member onboarding</p>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button id="btn-download-qr" type="button" disabled
+                class="px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-40 disabled:cursor-not-allowed transition">
+                Download QR PNG
+              </button>
+              <button id="btn-print-poster" type="button" disabled
+                class="px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition">
+                Print Poster
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== H. OWNER CONTROLS ==================== -->
+      <section data-view-section="owner" class="hidden space-y-6 fade-in">
+        <div>
+          <h2 class="text-xl font-bold text-white">Owner Controls (Owner: Gagan)</h2>
+          <p class="text-sm text-slate-400">Manage live membership fees (1 Month &amp; 3 Months) and gym timings. PIN is verified server-side in Google Apps Script.</p>
+        </div>
+
+        <!-- Current Live Values -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="p-4 rounded-2xl bg-slate-900/90 border border-slate-800">
+            <div class="text-xs text-slate-400">Current 1 Month Fee</div>
+            <div id="owner-current-1m" class="text-2xl font-bold text-emerald-300 mt-1">₹1,200</div>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900/90 border border-slate-800">
+            <div class="text-xs text-slate-400">Current 3 Months Fee</div>
+            <div id="owner-current-3m" class="text-2xl font-bold text-teal-300 mt-1">₹3,000</div>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900/90 border border-slate-800">
+            <div class="text-xs text-slate-400">Current Morning Timing</div>
+            <div id="owner-current-morning" class="text-base font-bold text-white mt-2">5:30 AM - 10:30 AM</div>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900/90 border border-slate-800">
+            <div class="text-xs text-slate-400">Current Evening Timing</div>
+            <div id="owner-current-evening" class="text-base font-bold text-white mt-2">4:30 PM - 10:00 PM</div>
+          </div>
+        </div>
+
+        <!-- PIN-Protected Settings Form -->
+        <form id="form-owner-settings" class="rounded-2xl bg-slate-900/90 border border-slate-800 p-6 space-y-5 max-w-3xl">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-white">Update Gym Fees &amp; Timings</h3>
+              <p class="text-xs text-slate-400">Owner PIN is never saved locally and is validated directly by Google Apps Script.</p>
+            </div>
+          </div>
+
+          <div id="owner-lock-status" class="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+            Locked — Enter Owner PIN and click Unlock to edit fees &amp; timings.
+          </div>
+
+          <!-- PIN Unlock Bar -->
+          <div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+            <div class="flex-1">
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">Owner PIN</label>
+              <input id="owner-pin-input" type="password" autocomplete="off" placeholder="Enter Gagan's Owner PIN"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+            </div>
+            <button id="btn-toggle-owner-lock" type="button"
+              class="px-4 py-2.5 rounded-xl text-sm font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 transition">
+              Unlock Fields
+            </button>
+          </div>
+
+          <div id="owner-settings-fields" data-unlocked="false" class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">1 Month Fee (₹)</label>
+              <input id="owner-input-1m" data-owner-field type="number" min="1" step="1" disabled required
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white disabled:opacity-50 focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">3 Months Fee (₹)</label>
+              <input id="owner-input-3m" data-owner-field type="number" min="1" step="1" disabled required
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white disabled:opacity-50 focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">Morning Timing</label>
+              <input id="owner-input-morning" data-owner-field type="text" disabled required placeholder="5:30 AM - 10:30 AM"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white disabled:opacity-50 focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-400 mb-1.5">Evening Timing</label>
+              <input id="owner-input-evening" data-owner-field type="text" disabled required placeholder="4:30 PM - 10:00 PM"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white disabled:opacity-50 focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+
+          <div class="pt-2 flex justify-end">
+            <button id="btn-save-owner-settings" type="submit" disabled
+              class="px-5 py-2.5 rounded-xl text-sm font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-40 disabled:cursor-not-allowed transition">
+              Save Settings to Google Sheets
+            </button>
+          </div>
+        </form>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- 1. Database Setup / Settings Modal -->
+  <div id="modal-db-setup" class="modal-backdrop hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden fade-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">Database Setup / Settings</h3>
+          <p class="text-xs text-slate-400">Connect Unique Gym Desktop App to Google Sheets</p>
+        </div>
+        <button type="button" data-close-modal="modal-db-setup" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+      <form id="form-db-setup" class="p-6 space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Google Apps Script Deployment ID or /exec Web App URL</label>
+          <input id="db-script-input" type="text" required
+            placeholder="AKfycb... OR https://script.google.com/macros/s/.../exec"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+          <p id="db-resolved-url" class="text-xs text-slate-400 mt-1.5 break-all">
+            Paste a Deployment ID (AKfycb...) or full /exec Web App URL.
+          </p>
+        </div>
+
+        <div id="db-test-status" class="hidden"></div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <button id="btn-test-db" type="button"
+            class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
+            Test Connection
+          </button>
+          <div class="flex items-center gap-2">
+            <button type="button" data-close-modal="modal-db-setup"
+              class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white">
+              Cancel
+            </button>
+            <button id="btn-save-db" type="submit"
+              class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
+              Save &amp; Connect
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. Add Member Modal -->
+  <div id="modal-add-member" class="modal-backdrop hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden fade-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">Add New Member</h3>
+          <p class="text-xs text-slate-400">Available plans: 1 Month (+30 days) or 3 Months (+90 days)</p>
+        </div>
+        <button type="button" data-close-modal="modal-add-member" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+      <form id="form-add-member" class="p-6 space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Full Name *</label>
+            <input id="add-member-name" type="text" required placeholder="e.g. Rahul Sharma"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Phone Number *</label>
+            <input id="add-member-phone" type="tel" required placeholder="10-digit mobile"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Email (Optional)</label>
+            <input id="add-member-email" type="email" placeholder="member@email.com"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Membership Plan *</label>
+            <select id="add-member-plan" required
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500">
+              <option id="add-plan-opt-1m" value="1 Month">1 Month (+30 Days)</option>
+              <option id="add-plan-opt-3m" value="3 Months">3 Months (+90 Days)</option>
+            </select>
+            <p id="add-member-fee-preview" class="text-xs text-emerald-400 mt-1.5 font-medium">Live Plan Fee: ₹1,200</p>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Join Date *</label>
+            <input id="add-member-join" type="date" required
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Auto-Calculated Expiry Date *</label>
+            <input id="add-member-expiry" type="date" required
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-emerald-300 focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" data-close-modal="modal-add-member"
+            class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white">
+            Cancel
+          </button>
+          <button id="btn-submit-add-member" type="submit"
+            class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
+            Add Active Member
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. WhatsApp Quick Message Modal -->
+  <div id="modal-whatsapp" class="modal-backdrop hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden fade-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">Send WhatsApp Message</h3>
+          <p id="wa-modal-member-info" class="text-xs text-green-400 mt-0.5"></p>
+        </div>
+        <button type="button" data-close-modal="modal-whatsapp" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+      <form id="form-whatsapp" class="p-6 space-y-4">
+        <div class="flex flex-wrap gap-2">
+          <button type="button" data-wa-template="feeReminder">Fee Reminder</button>
+          <button type="button" data-wa-template="welcome">Welcome</button>
+          <button type="button" data-wa-template="timingUpdate">Timing Update</button>
+          <button type="button" data-wa-template="custom">Custom Message</button>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Message</label>
+          <textarea id="wa-message-text" rows="5" required
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-green-500"></textarea>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" data-close-modal="modal-whatsapp"
+            class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-4 py-2 rounded-xl text-xs font-semibold bg-green-600 hover:bg-green-500 text-white transition">
+            Open in WhatsApp
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. Owner Edit Date/Plan Modal -->
+  <div id="modal-owner-edit-member" class="modal-backdrop hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm items-center justify-center p-4">
+    <div class="bg-slate-900 border border-amber-500/40 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden fade-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">Owner Edit Date / Plan</h3>
+          <p id="oem-member-title" class="text-xs text-amber-300 mt-0.5"></p>
+        </div>
+        <button type="button" data-close-modal="modal-owner-edit-member" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+      <form id="form-owner-edit-member" class="p-6 space-y-4">
+        <input id="oem-member-id" type="hidden" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Plan</label>
+            <select id="oem-plan" required
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-500">
+              <option value="1 Month">1 Month</option>
+              <option value="3 Months">3 Months</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Status</label>
+            <select id="oem-status" required
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-500">
+              <option value="Active">Active</option>
+              <option value="Pending">Pending</option>
+              <option value="Expired">Expired</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Join Date</label>
+            <input id="oem-join-date" type="date" required
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="block text-xs font-medium text-slate-300">Expiry Date</label>
+              <button id="btn-oem-recalc" type="button" class="text-[11px] text-emerald-400 hover:text-emerald-300">Auto-calc</button>
+            </div>
+            <input id="oem-expiry-date" type="date" required
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-500" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-medium text-amber-300 mb-1.5">Owner PIN (Required) *</label>
+            <input id="oem-pin" type="password" autocomplete="off" required placeholder="Enter Gagan's Owner PIN"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-amber-500/40 text-sm text-white focus:outline-none focus:border-amber-400" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" data-close-modal="modal-owner-edit-member"
+            class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white">
+            Cancel
+          </button>
+          <button id="btn-submit-oem" type="submit"
+            class="px-4 py-2 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition">
+            Save Owner Edits
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. Owner Edit Attendance Modal -->
+  <div id="modal-owner-edit-attendance" class="modal-backdrop hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm items-center justify-center p-4">
+    <div class="bg-slate-900 border border-amber-500/40 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden fade-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">Owner Edit Attendance Date/Time</h3>
+          <p id="oea-subtitle" class="text-xs text-amber-300 mt-0.5"></p>
+        </div>
+        <button type="button" data-close-modal="modal-owner-edit-attendance" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+      <form id="form-owner-edit-attendance" class="p-6 space-y-4">
+        <input id="oea-log-id" type="hidden" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Date</label>
+            <input id="oea-date" type="date" required
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Check-In Time</label>
+            <input id="oea-time" type="text" required placeholder="e.g. 06:30 AM"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-500" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-amber-300 mb-1.5">Owner PIN (Required) *</label>
+          <input id="oea-pin" type="password" autocomplete="off" required placeholder="Enter Gagan's Owner PIN"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-amber-500/40 text-sm text-white focus:outline-none focus:border-amber-400" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" data-close-modal="modal-owner-edit-attendance"
+            class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white">
+            Cancel
+          </button>
+          <button id="btn-submit-oea" type="submit"
+            class="px-4 py-2 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition">
+            Save Date/Time
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="pointer-events-none fixed bottom-5 right-5 z-[60] flex flex-col gap-2.5 items-end"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

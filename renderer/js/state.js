@@ -10,6 +10,7 @@ export const state = {
   members: [],
   payments: [],
   attendance: [],
+  reminderLogs: [],
   settings: { ...APP_CONFIG.DEFAULT_SETTINGS },
   filters: {
     memberSearch: '',
@@ -19,16 +20,57 @@ export const state = {
     attendanceDate: getTodayISO(),
     attendanceCheckInSearch: '',
   },
+  bulkSelectedIds: new Set(),
+  waQueueIndex: 0,
+  qrMode: 'member', // 'member' | 'owner'
   qrDataUrl: '',
   qrTargetUrl: '',
 };
 
 export function findMemberById(memberId) {
   const id = String(memberId || '').trim().toUpperCase();
-  return state.members.find((m) => String(m.memberId || '').trim().toUpperCase() === id) || null;
+  return (
+    state.members.find(
+      (m) =>
+        String(m.memberId || '').trim().toUpperCase() === id ||
+        String(m.uniqueId || '').trim().toUpperCase() === id
+    ) || null
+  );
 }
 
 export function findAttendanceById(logId) {
   const id = String(logId || '').trim().toUpperCase();
   return state.attendance.find((a) => String(a.logId || '').trim().toUpperCase() === id) || null;
+}
+
+export function saveDashboardCache() {
+  try {
+    const payload = {
+      members: state.members,
+      payments: state.payments,
+      attendance: state.attendance,
+      reminderLogs: state.reminderLogs,
+      settings: state.settings,
+      savedAt: Date.now(),
+    };
+    localStorage.setItem(APP_CONFIG.STORAGE_KEYS.DASHBOARD_CACHE, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function hydrateDashboardCache() {
+  try {
+    const raw = localStorage.getItem(APP_CONFIG.STORAGE_KEYS.DASHBOARD_CACHE);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed.members)) state.members = parsed.members;
+    if (Array.isArray(parsed.payments)) state.payments = parsed.payments;
+    if (Array.isArray(parsed.attendance)) state.attendance = parsed.attendance;
+    if (Array.isArray(parsed.reminderLogs)) state.reminderLogs = parsed.reminderLogs;
+    if (parsed.settings) state.settings = { ...APP_CONFIG.DEFAULT_SETTINGS, ...parsed.settings };
+    return true;
+  } catch {
+    return false;
+  }
 }

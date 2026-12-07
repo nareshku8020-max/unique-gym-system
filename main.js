@@ -5,15 +5,28 @@ const QRCode = require('qrcode');
 
 let mainWindow = null;
 
+function readLocalAppVersion() {
+  try {
+    const verPath = path.join(__dirname, 'version.json');
+    if (fs.existsSync(verPath)) {
+      const parsed = JSON.parse(fs.readFileSync(verPath, 'utf8'));
+      if (parsed && parsed.version) return String(parsed.version);
+    }
+  } catch {
+    // fallback to package.json
+  }
+  return app.getVersion() || '2.0.0';
+}
+
 function createMainWindow() {
   const iconPath = path.join(__dirname, 'assets', 'icon.png');
   const windowOptions = {
-    width: 1280,
-    height: 800,
+    width: 1320,
+    height: 840,
     minWidth: 1024,
     minHeight: 680,
     title: 'Unique Gym Management System',
-    backgroundColor: '#0f172a',
+    backgroundColor: '#090D16',
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -57,6 +70,10 @@ function isSafeExternalUrl(url) {
   }
 }
 
+ipcMain.handle('get-app-version', async () => {
+  return { ok: true, version: readLocalAppVersion() };
+});
+
 ipcMain.handle('open-external', async (_event, url) => {
   if (!isSafeExternalUrl(url)) {
     return { ok: false, error: 'Invalid external URL.' };
@@ -89,7 +106,7 @@ ipcMain.handle('generate-qr', async (_event, text, options = {}) => {
       margin: options.margin !== undefined ? Number(options.margin) : 2,
       errorCorrectionLevel: 'M',
       color: {
-        dark: '#0f172a',
+        dark: '#090D16',
         light: '#ffffff',
       },
     });

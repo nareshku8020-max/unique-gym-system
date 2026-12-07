@@ -2,11 +2,15 @@ import { api, fetchAllFromUrl } from './api.js';
 import { getSavedRawApiInput, resolveApiUrl, saveApiUrl } from './config.js';
 import { findAttendanceById, findMemberById, state } from './state.js';
 import {
+  addDaysToISO,
   buildWhatsAppTemplate,
   calculateExpiryDate,
+  debounce,
   formatCurrency,
+  formatDisplayDate,
   formatWhatsAppPhone,
   getEffectiveStatus,
+  getPlanDays,
   getPlanFee,
   getTodayISO,
   normalizePlanName,
@@ -88,7 +92,7 @@ export async function handleTestDbConnection() {
     const data = await fetchAllFromUrl(resolved);
     setDbStatusBox(
       statusBox,
-      `Connected to Google Sheets (${data.members.length} members, ${data.payments.length} payments, ${data.attendance.length} attendance logs).`,
+      `Connected to Google Sheets (${data.members.length} members, ${data.payments.length} payments, ${data.attendance.length} check-ins).`,
       'success'
     );
   } catch (err) {
@@ -108,9 +112,7 @@ export async function handleSaveDbSettings(e) {
   const raw = input.value.trim();
   const resolved = resolveApiUrl(raw);
   if (!resolved) {
-    if (statusBox) {
-      setDbStatusBox(statusBox, 'Please enter a valid Deployment ID or full /exec URL.', 'error');
-    }
+    if (statusBox) setDbStatusBox(statusBox, 'Please enter a valid Deployment ID or full /exec URL.', 'error');
     showToast('Invalid Apps Script Deployment ID or URL.', 'error');
     return;
   }
@@ -126,7 +128,6 @@ export async function handleSaveDbSettings(e) {
     closeModal('modal-db-setup');
     await syncDataCallback();
   } catch (err) {
-    // Allow saving even if offline? No, prompt says show green Connected or red error before saving.
     if (statusBox) setDbStatusBox(statusBox, `Error: ${err.message}`, 'error');
     showToast(`Could not connect: ${err.message}`, 'error');
   } finally {
@@ -147,6 +148,18 @@ function setDbStatusBox(el, text, kind) {
 
 /* ================= 2. ADD MEMBER MODAL ================= */
 
+export function suggestNextLocalUniqueId() {
+  let max = 1000;
+  state.members.forEach((m) => {
+    const match = String(m.uniqueId || m.memberId || '').match(/^UG-(\d+)$/i);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (Number.isFinite(n) && n > max) max = n;
+    }
+  });
+  return `UG-${max + 1}`;
+}
+
 export function openAddMemberModal() {
   const form = document.getElementById('form-add-member');
   if (form) form.reset();
@@ -154,6 +167,8 @@ export function openAddMemberModal() {
   const joinInput = document.getElementById('add-member-join');
   const planSelect = document.getElementById('add-member-plan');
   const expiryInput = document.getElementById('add-member-expiry');
+  const uidInput = document.getElementById('add-member-unique-id');
+  const uidStatus = document.getElementById('add-member-id-status');
 
   refreshAddMemberPlanLabels();
 
@@ -161,6 +176,11 @@ export function openAddMemberModal() {
   if (joinInput) joinInput.value = today;
   if (planSelect) planSelect.value = '1 Month';
   if (expiryInput) expiryInput.value = calculateExpiryDate(today, '1 Month');
+  if (uidInput) uidInput.value = suggestNextLocalUniqueId();
+  if (uidStatus) {
+    uidStatus.textContent = 'Auto-suggested available ID (you can customize e.g. UG-RAHUL).';
+    uidStatus.className = 'text-[11px] text-emerald-400 mt-1';
+  }
   updateAddMemberFeePreview();
 
   openModal('modal-add-member');
@@ -169,8 +189,12 @@ export function openAddMemberModal() {
 export function refreshAddMemberPlanLabels() {
   const opt1 = document.getElementById('add-plan-opt-1m');
   const opt3 = document.getElementById('add-plan-opt-3m');
+  const opt6 = document.getElementById('add-plan-opt-6m');
+  const opt12 = document.getElementById('add-plan-opt-1y');
   if (opt1) opt1.textContent = `1 Month (+30 Days) — ${formatCurrency(state.settings.OneMonthFee)}`;
   if (opt3) opt3.textContent = `3 Months (+90 Days) — ${formatCurrency(state.settings.ThreeMonthFee)}`;
+  if (opt6) opt6.textContent = `6 Months (+180 Days) — ${formatCurrency(state.settings.SixMonthFee)}`;
+  if (opt12) opt12.textContent = `1 Year (+365 Days) — ${formatCurrency(state.settings.OneYearFee)}`;
 }
 
 export function updateAddMemberExpiry() {
@@ -186,30 +210,86 @@ export function updateAddMemberExpiry() {
 function updateAddMemberFeePreview() {
   const planSelect = document.getElementById('add-member-plan');
   const feeEl = document.getElementById('add-member-fee-preview');
-  if (!planSelect || !feeEl) return;
+  const amountInp = document.getElementById('add-member-amount');
+  if (!planSelect) return;
   const fee = getPlanFee(planSelect.value, state.settings);
-  feeEl.textContent = `Live Plan Fee: ${formatCurrency(fee)}`;
+  if (feeEl) feeEl.textContent = `Live Plan Fee: ${formatCurrency(fee)}`;
+  if (amountInp) amountInp.value = String(fee);
 }
+
+export const checkAddMemberUniqueIdLive = debounce(async () => {
+  const input = document.getElementById('add-member-unique-id');
+  const statusEl = document.getElementById('add-member-id-status');
+  if (!input || !statusEl) return;
+
+  const raw = input.value.trim().toUpperCase().replace(/\s+/g, '-');
+  if (!raw) {
+    statusEl.textContent = `Will auto-assign ${suggestNextLocalUniqueId()}.`;
+    statusEl.className = 'text-[11px] text-slate-400 mt-1';
+    return;
+  }
+  if (!/^[A-Z0-9][A-Z0-9_-]{2,23}$/.test(raw)) {
+    statusEl.textContent = 'Use 3–24 letters, numbers, hyphens, or underscores.';
+    statusEl.className = 'text-[11px] text-amber-300 mt-1';
+    return;
+  }
+  const takenLocal = state.members.some(
+    (m) => String(m.uniqueId || m.memberId || '').toUpperCase() === raw
+  );
+  if (takenLocal) {
+    statusEl.textContent = `${raw} is already taken. Try ${suggestNextLocalUniqueId()}.`;
+    statusEl.className = 'text-[11px] text-rose-400 font-medium mt-1';
+    return;
+  }
+  statusEl.textContent = `${raw} is available!`;
+  statusEl.className = 'text-[11px] text-emerald-400 font-medium mt-1';
+}, 150);
 
 export async function handleAddMemberSubmit(e) {
   e.preventDefault();
   const submitBtn = document.getElementById('btn-submit-add-member');
   const name = document.getElementById('add-member-name')?.value.trim();
+  const uniqueId = document.getElementById('add-member-unique-id')?.value.trim().toUpperCase();
   const phone = document.getElementById('add-member-phone')?.value.trim();
-  const email = document.getElementById('add-member-email')?.value.trim() || '';
+  const email = document.getElementById('add-member-email')?.value.trim();
+  const password = document.getElementById('add-member-password')?.value.trim();
   const plan = normalizePlanName(document.getElementById('add-member-plan')?.value);
   const joinDate = document.getElementById('add-member-join')?.value || getTodayISO();
   const expiryDate = document.getElementById('add-member-expiry')?.value || calculateExpiryDate(joinDate, plan);
+  const amount = Number(document.getElementById('add-member-amount')?.value) || 0;
+  const method = document.getElementById('add-member-method')?.value || 'Cash';
+  const logPayment = document.getElementById('add-member-log-pay')?.checked !== false;
 
-  if (!name || !phone) {
-    showToast('Name and Phone are required.', 'warning');
+  const digits = phone.replace(/\D/g, '');
+  if (!name || digits.length < 10) {
+    showToast('Name and valid 10-digit Phone are required.', 'warning');
+    return;
+  }
+  if (!email || !email.includes('@')) {
+    showToast('Valid Email Address is required for OTP & notifications.', 'warning');
+    return;
+  }
+  if (!password || password.length < 4) {
+    showToast('Member Login Password (min 4 characters) is required.', 'warning');
     return;
   }
 
   if (submitBtn) submitBtn.disabled = true;
   try {
-    await api.addMember({ name, phone, email, plan, joinDate, expiryDate });
-    showToast(`Member "${name}" added successfully!`, 'success');
+    const res = await api.addMember({
+      name,
+      uniqueId,
+      phone,
+      email,
+      password,
+      plan,
+      joinDate,
+      expiryDate,
+      amount,
+      method,
+      logPayment,
+    });
+    showToast(`Member "${name}" (${res.uniqueId || res.memberId}) added successfully!`, 'success');
     closeModal('modal-add-member');
     await syncDataCallback();
   } catch (err) {
@@ -219,7 +299,135 @@ export async function handleAddMemberSubmit(e) {
   }
 }
 
-/* ================= 3. WHATSAPP QUICK MODAL ================= */
+/* ================= 3. OWNER RENEW MEMBERSHIP MODAL ================= */
+
+export function openRenewMemberModal(memberId) {
+  const member = findMemberById(memberId);
+  if (!member) {
+    showToast('Member not found.', 'error');
+    return;
+  }
+
+  const uid = member.uniqueId || member.memberId;
+  document.getElementById('orm-member-id').value = uid;
+  document.getElementById('orm-member-title').textContent = `${member.name} (${uid}) · Current Exp: ${formatDisplayDate(member.expiryDate)}`;
+  document.getElementById('orm-plan').value = ['1 Month', '3 Months', '6 Months', '1 Year'].includes(member.plan)
+    ? member.plan
+    : '1 Month';
+  document.getElementById('orm-custom-days').value = '30';
+  document.getElementById('orm-notes').value = '';
+  document.getElementById('orm-pin').value = '';
+
+  updateRenewModalPreview();
+  openModal('modal-owner-renew');
+}
+
+export function updateRenewModalPreview() {
+  const memberId = document.getElementById('orm-member-id')?.value;
+  const member = findMemberById(memberId);
+  const plan = document.getElementById('orm-plan')?.value || '1 Month';
+  const customWrap = document.getElementById('orm-custom-wrap');
+  const amountEl = document.getElementById('orm-amount');
+  const previewEl = document.getElementById('orm-preview');
+
+  if (customWrap) customWrap.classList.toggle('hidden', plan !== 'Custom');
+  if (amountEl && plan !== 'Custom') {
+    amountEl.value = String(getPlanFee(plan, state.settings));
+  }
+
+  const days = getPlanDays(plan, document.getElementById('orm-custom-days')?.value);
+  const today = getTodayISO();
+  const baseDate = member && member.expiryDate && member.expiryDate > today ? member.expiryDate : today;
+  const nextExpiry = addDaysToISO(baseDate, days);
+  if (previewEl) {
+    previewEl.textContent = `New Validity: ${formatDisplayDate(nextExpiry)} (+${days} days from ${formatDisplayDate(baseDate)}). Auto-logs payment, adds member dashboard banner & emails confirmation.`;
+  }
+}
+
+export async function handleRenewMemberSubmit(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btn-submit-orm');
+  const memberId = document.getElementById('orm-member-id')?.value.trim();
+  const plan = document.getElementById('orm-plan')?.value;
+  const customDays = Number(document.getElementById('orm-custom-days')?.value) || 30;
+  const amount = Number(document.getElementById('orm-amount')?.value);
+  const method = document.getElementById('orm-method')?.value || 'Cash';
+  const notes = document.getElementById('orm-notes')?.value.trim();
+  const ownerPin = document.getElementById('orm-pin')?.value.trim();
+
+  if (!ownerPin) {
+    showToast('Owner PIN is required to renew membership.', 'warning');
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api.renewMembership({
+      ownerPin,
+      memberId,
+      plan,
+      customDays,
+      amount,
+      method,
+      notes,
+    });
+    document.getElementById('orm-pin').value = '';
+    closeModal('modal-owner-renew');
+    showToast(
+      `Renewed until ${formatDisplayDate(res.expiryDate)}! Receipt ${res.paymentId}${res.emailSent ? ' · Email sent' : ''}`,
+      'success'
+    );
+    await syncDataCallback();
+  } catch (err) {
+    showToast(err.message || 'Renewal failed.', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+/* ================= 4. DELETE MEMBER MODAL (PERMANENT + OWNER PIN) ================= */
+
+export function openDeleteMemberModal(memberId) {
+  const member = findMemberById(memberId);
+  if (!member) {
+    showToast('Member not found.', 'error');
+    return;
+  }
+
+  const uid = member.uniqueId || member.memberId;
+  document.getElementById('odm-member-id').value = uid;
+  document.getElementById('odm-warning').textContent =
+    `Are you sure you want to permanently delete ${member.name} (${uid} · ${member.phone})? This removes them from Google Sheets, invalidates their login session immediately, and frees up their phone number and Unique Member ID.`;
+  document.getElementById('odm-pin').value = '';
+  openModal('modal-owner-delete-member');
+}
+
+export async function handleDeleteMemberSubmit(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btn-submit-odm');
+  const memberId = document.getElementById('odm-member-id')?.value.trim();
+  const ownerPin = document.getElementById('odm-pin')?.value.trim();
+
+  if (!ownerPin) {
+    showToast('Owner PIN is required to permanently delete a member.', 'warning');
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api.deleteMember({ ownerPin, memberId });
+    document.getElementById('odm-pin').value = '';
+    closeModal('modal-owner-delete-member');
+    showToast(res.message || 'Member permanently deleted.', 'success');
+    await syncDataCallback();
+  } catch (err) {
+    showToast(err.message || 'Delete failed.', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+/* ================= 5. WHATSAPP QUICK MODAL ================= */
 
 export function openWhatsAppModal(memberId, initialTemplate = 'feeReminder') {
   const member = findMemberById(memberId);
@@ -237,7 +445,7 @@ export function openWhatsAppModal(memberId, initialTemplate = 'feeReminder') {
   activeWaMember = member;
   const titleEl = document.getElementById('wa-modal-member-info');
   if (titleEl) {
-    titleEl.textContent = `${member.name} · +${formatted}`;
+    titleEl.textContent = `${member.name} (${member.uniqueId || member.memberId}) · +${formatted}`;
   }
 
   applyWhatsAppTemplate(initialTemplate);
@@ -256,7 +464,7 @@ export function applyWhatsAppTemplate(templateType) {
     const isActive = btn.getAttribute('data-wa-template') === templateType;
     btn.className = isActive
       ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 transition'
-      : 'px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition';
+      : 'px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 transition';
   });
 }
 
@@ -269,12 +477,10 @@ export async function handleSendWhatsAppModal(e) {
     return;
   }
   const ok = await openWhatsAppLink(activeWaMember.phone, msg);
-  if (ok) {
-    closeModal('modal-whatsapp');
-  }
+  if (ok) closeModal('modal-whatsapp');
 }
 
-/* ================= 4. OWNER EDIT MEMBER MODAL ================= */
+/* ================= 6. OWNER EDIT MEMBER MODAL ================= */
 
 export function openOwnerEditMemberModal(memberId) {
   const member = findMemberById(memberId);
@@ -283,12 +489,15 @@ export function openOwnerEditMemberModal(memberId) {
     return;
   }
 
-  document.getElementById('oem-member-id').value = member.memberId;
-  document.getElementById('oem-member-title').textContent = `${member.name} (${member.memberId})`;
+  const uid = member.uniqueId || member.memberId;
+  document.getElementById('oem-member-id').value = uid;
+  document.getElementById('oem-member-title').textContent = `${member.name} (${uid})`;
+  document.getElementById('oem-email').value = member.email || '';
   document.getElementById('oem-plan').value = normalizePlanName(member.plan);
   document.getElementById('oem-join-date').value = member.joinDate || getTodayISO();
   document.getElementById('oem-expiry-date').value = member.expiryDate || calculateExpiryDate(member.joinDate, member.plan);
   document.getElementById('oem-status').value = getEffectiveStatus(member);
+  document.getElementById('oem-new-password').value = '';
   document.getElementById('oem-pin').value = '';
 
   openModal('modal-owner-edit-member');
@@ -307,10 +516,12 @@ export async function handleOwnerEditMemberSubmit(e) {
   e.preventDefault();
   const submitBtn = document.getElementById('btn-submit-oem');
   const memberId = document.getElementById('oem-member-id')?.value.trim();
+  const email = document.getElementById('oem-email')?.value.trim();
   const plan = normalizePlanName(document.getElementById('oem-plan')?.value);
   const joinDate = document.getElementById('oem-join-date')?.value;
   const expiryDate = document.getElementById('oem-expiry-date')?.value;
   const status = document.getElementById('oem-status')?.value;
+  const newPassword = document.getElementById('oem-new-password')?.value.trim();
   const ownerPin = document.getElementById('oem-pin')?.value.trim();
 
   if (!ownerPin) {
@@ -323,13 +534,15 @@ export async function handleOwnerEditMemberSubmit(e) {
     await api.ownerEditMember({
       ownerPin,
       memberId,
+      email,
       plan,
       joinDate,
       expiryDate,
       status,
+      newPassword,
     });
     document.getElementById('oem-pin').value = '';
-    showToast('Member dates & plan updated by Owner.', 'success');
+    showToast('Member record updated by Owner.', 'success');
     closeModal('modal-owner-edit-member');
     await syncDataCallback();
   } catch (err) {
@@ -339,7 +552,7 @@ export async function handleOwnerEditMemberSubmit(e) {
   }
 }
 
-/* ================= 5. OWNER EDIT ATTENDANCE MODAL ================= */
+/* ================= 7. OWNER EDIT ATTENDANCE MODAL ================= */
 
 export function openOwnerEditAttendanceModal(logId) {
   const log = findAttendanceById(logId);
@@ -365,23 +578,14 @@ export async function handleOwnerEditAttendanceSubmit(e) {
   const checkInTime = document.getElementById('oea-time')?.value.trim();
   const ownerPin = document.getElementById('oea-pin')?.value.trim();
 
-  if (!date || !checkInTime) {
-    showToast('Date and Check-In Time are required.', 'warning');
-    return;
-  }
-  if (!ownerPin) {
-    showToast('Owner PIN is required to edit attendance.', 'warning');
+  if (!date || !checkInTime || !ownerPin) {
+    showToast('Date, Check-In Time, and Owner PIN are required.', 'warning');
     return;
   }
 
   if (submitBtn) submitBtn.disabled = true;
   try {
-    await api.ownerEditAttendance({
-      ownerPin,
-      logId,
-      date,
-      checkInTime,
-    });
+    await api.ownerEditAttendance({ ownerPin, logId, date, checkInTime });
     document.getElementById('oea-pin').value = '';
     showToast('Attendance date & time updated by Owner.', 'success');
     closeModal('modal-owner-edit-attendance');

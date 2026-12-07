@@ -1,13 +1,13 @@
 {
-  "name": "Unique Gym",
+  "name": "Unique Gym — Member App",
   "short_name": "Unique Gym",
-  "description": "Unique Gym Member App (Owner: Gagan) — Register and check your membership & live gym timings.",
+  "description": "Unique Gym Member Portal (Owner: Gagan) — Member dashboard, payment history, OTP login, renewal notices & live weekly gym schedule.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#020617",
-  "theme_color": "#0f172a",
+  "background_color": "#090D16",
+  "theme_color": "#090D16",
   "icons": [
     {
       "src": "./icons/icon-192.png",

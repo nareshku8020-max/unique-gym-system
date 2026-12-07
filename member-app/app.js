@@ -1,18 +1,39 @@
 (() => {
+  const APP_VERSION = '2.0.0';
   const STORAGE_API_KEY = 'unique_gym_member_api_url';
+  const STORAGE_TOKEN_KEY = 'unique_gym_member_session_token';
+  const STORAGE_DASH_CACHE = 'unique_gym_member_dashboard_cache_v2';
+  const STORAGE_CONFIG_CACHE = 'unique_gym_member_public_config_v2';
+
   const DEFAULT_SETTINGS = {
     OneMonthFee: 1200,
     ThreeMonthFee: 3000,
+    SixMonthFee: 5500,
+    OneYearFee: 10000,
     MorningTiming: '5:30 AM - 10:30 AM',
+    MorningDays: 'Tuesday – Sunday',
+    MorningClosedDay: 'Monday',
     EveningTiming: '4:30 PM - 10:00 PM',
+    EveningDays: 'Monday – Saturday',
+    EveningClosedDay: 'Sunday',
+    GymName: 'Unique Gym',
+    OwnerName: 'Gagan',
+    OwnerPhone: '',
   };
 
   let apiUrl = '';
+  let sessionToken = '';
   let liveSettings = { ...DEFAULT_SETTINGS };
-  let liveMembers = [];
+  let suggestedUniqueId = 'UG-1001';
+  let currentDashboard = null;
+  let activeDashTab = 'home';
   let deferredInstallPrompt = null;
+  let waitingSw = null;
+  let otpCountdownTimer = null;
+  let idCheckDebounce = null;
+  let lastCheckedUniqueId = { id: '', available: true };
 
-  /* ---------- Utilities ---------- */
+  /* ==================== UTILITIES ==================== */
 
   function escapeHtml(str) {
     return String(str ?? '')
@@ -30,10 +51,7 @@
 
   function getTodayISO() {
     const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   }
 
   function normalizeDateISO(value) {
@@ -65,12 +83,13 @@
     });
   }
 
-  function daysUntil(dateIso) {
-    const norm = normalizeDateISO(dateIso);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(norm)) return null;
-    const [ty, tm, td] = getTodayISO().split('-').map(Number);
-    const [ey, em, ed] = norm.split('-').map(Number);
-    return Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(ty, tm - 1, td)) / 86400000);
+  function daysBetween(fromIso, toIso) {
+    const a = normalizeDateISO(fromIso);
+    const b = normalizeDateISO(toIso);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b)) return null;
+    const [fy, fm, fd] = a.split('-').map(Number);
+    const [ty, tm, td] = b.split('-').map(Number);
+    return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
   }
 
   function resolveApiUrl(raw) {
@@ -84,33 +103,104 @@
     return '';
   }
 
-  function normalizePlan(plan) {
-    const raw = String(plan || '').trim().toLowerCase();
-    return raw.includes('3') || raw === 'quarterly' ? '3 Months' : '1 Month';
-  }
-
-  function pick(obj, ...keys) {
-    if (!obj || typeof obj !== 'object') return undefined;
-    for (const k of keys) {
-      if (obj[k] !== undefined && obj[k] !== null && obj[k] !== '') return obj[k];
+  function compareVersions(a, b) {
+    const pa = String(a || '0.0.0').split('.').map(Number);
+    const pb = String(b || '0.0.0').split('.').map(Number);
+    for (let i = 0; i < 3; i++) {
+      const diff = (pa[i] || 0) - (pb[i] || 0);
+      if (diff !== 0) return diff;
     }
-    return undefined;
+    return 0;
   }
 
-  function normalizePhoneDigits(phone) {
-    const d = String(phone || '').replace(/\D/g, '');
-    return d.length >= 10 ? d.slice(-10) : d;
+  /* ==================== IST OPEN / CLOSED ENGINE ==================== */
+
+  function parseTimeToMinutes(str) {
+    const m = String(str || '').trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+    if (!m) return null;
+    let h = parseInt(m[1], 10);
+    const min = parseInt(m[2], 10);
+    const ap = m[3].toUpperCase();
+    if (ap === 'PM' && h !== 12) h += 12;
+    if (ap === 'AM' && h === 12) h = 0;
+    return h * 60 + min;
   }
 
-  function getEffectiveStatus(member) {
-    const raw = String(member.status || 'Active').trim().toLowerCase();
-    if (raw === 'pending') return 'Pending';
-    if (raw === 'inactive') return 'Inactive';
-    if (raw === 'expired') return 'Expired';
-    const left = daysUntil(member.expiryDate);
-    if (left !== null && left < 0) return 'Expired';
-    return 'Active';
+  function parseRangeMinutes(rangeStr, fallbackStart, fallbackEnd) {
+    const parts = String(rangeStr || '').split(/[-–]/);
+    if (parts.length >= 2) {
+      const s = parseTimeToMinutes(parts[0]);
+      const e = parseTimeToMinutes(parts[1]);
+      if (s !== null && e !== null) return [s, e];
+    }
+    return [fallbackStart, fallbackEnd];
   }
+
+  function getIstDayAndMinutes() {
+    try {
+      const now = new Date();
+      const fmt = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Kolkata',
+        weekday: 'long',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+      const parts = fmt.formatToParts(now);
+      const dayName = parts.find((p) => p.type === 'weekday')?.value || '';
+      const h = parseInt(parts.find((p) => p.type === 'hour')?.value || '0', 10) % 24;
+      const m = parseInt(parts.find((p) => p.type === 'minute')?.value || '0', 10);
+      return { dayName, minutes: h * 60 + m };
+    } catch {
+      const now = new Date();
+      const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      return { dayName: days[now.getDay()], minutes: now.getHours() * 60 + now.getMinutes() };
+    }
+  }
+
+  function computeGymOpenStatus(settings) {
+    const { dayName, minutes } = getIstDayAndMinutes();
+    const mClosed = String(settings.MorningClosedDay || 'Monday').trim().toLowerCase();
+    const eClosed = String(settings.EveningClosedDay || 'Sunday').trim().toLowerCase();
+    const [mStart, mEnd] = parseRangeMinutes(settings.MorningTiming, 330, 630); // 5:30 AM - 10:30 AM
+    const [eStart, eEnd] = parseRangeMinutes(settings.EveningTiming, 990, 1320); // 4:30 PM - 10:00 PM
+
+    const dayLower = dayName.toLowerCase();
+    const isMorningOpenDay = dayLower !== mClosed;
+    const isEveningOpenDay = dayLower !== eClosed;
+
+    if (isMorningOpenDay && minutes >= mStart && minutes <= mEnd) {
+      return {
+        isOpen: true,
+        label: 'Open Now',
+        detail: `Morning Session active (${settings.MorningTiming}) · ${dayName}`,
+      };
+    }
+    if (isEveningOpenDay && minutes >= eStart && minutes <= eEnd) {
+      return {
+        isOpen: true,
+        label: 'Open Now',
+        detail: `Evening Session active (${settings.EveningTiming}) · ${dayName}`,
+      };
+    }
+
+    let nextHint = '';
+    if (!isMorningOpenDay && minutes < eStart) {
+      nextHint = `${dayName} morning closed · Opens at Evening (${settings.EveningTiming})`;
+    } else if (!isEveningOpenDay && minutes > mEnd) {
+      nextHint = `${dayName} evening closed · Next: Tuesday Evening (${settings.EveningTiming})`;
+    } else if (minutes < mStart && isMorningOpenDay) {
+      nextHint = `Opens this morning (${settings.MorningTiming})`;
+    } else if (minutes < eStart && isEveningOpenDay) {
+      nextHint = `Next session: Today Evening (${settings.EveningTiming})`;
+    } else {
+      nextHint = `Closed for today · See weekly schedule`;
+    }
+
+    return { isOpen: false, label: 'Closed Now', detail: nextHint };
+  }
+
+  /* ==================== UI HELPERS ==================== */
 
   function showToast(msg, type = 'info') {
     const container = document.getElementById('pwa-toast-container');
@@ -119,13 +209,13 @@
       success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100',
       error: 'bg-rose-950/95 border-rose-500/50 text-rose-100',
       warning: 'bg-amber-950/95 border-amber-500/50 text-amber-100',
-      info: 'bg-slate-900/95 border-slate-600 text-slate-100',
+      info: 'bg-slate-900/95 border-white/15 text-slate-100',
     };
     const el = document.createElement('div');
-    el.className = `pointer-events-auto px-4 py-3 rounded-xl border text-xs font-medium shadow-xl ${colors[type] || colors.info}`;
+    el.className = `fade-in pointer-events-auto px-4 py-3 rounded-xl border text-xs font-medium shadow-2xl ${colors[type] || colors.info}`;
     el.textContent = msg;
     container.appendChild(el);
-    setTimeout(() => el.remove(), 4000);
+    setTimeout(() => el.remove(), 4200);
   }
 
   function setConnectionPill(status, label) {
@@ -141,12 +231,17 @@
       missing: ['bg-amber-500/15 border-amber-500/35 text-amber-300', 'bg-amber-400'],
     };
     const [pCls, dCls] = styles[status] || styles.missing;
-    pill.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border shrink-0 ${pCls}`;
-    dot.className = `w-2 h-2 rounded-full ${dCls}`;
+    pill.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${pCls}`;
+    dot.className = `w-1.5 h-1.5 rounded-full ${dCls}`;
     text.textContent = label;
   }
 
-  /* ---------- API & Sync ---------- */
+  function setText(id, val) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val ?? '');
+  }
+
+  /* ==================== API LAYER ==================== */
 
   function initApiFromUrlOrStorage() {
     const params = new URLSearchParams(window.location.search);
@@ -156,289 +251,687 @@
       if (resolved) {
         localStorage.setItem(STORAGE_API_KEY, resolved);
         apiUrl = resolved;
-        // Clean query param visually while keeping saved value
         try {
-          const cleanUrl = `${window.location.pathname}${window.location.hash}`;
-          window.history.replaceState({}, document.title, cleanUrl);
+          window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.hash}`);
         } catch {
           // ignore
         }
       }
     }
-
     if (!apiUrl) {
       apiUrl = localStorage.getItem(STORAGE_API_KEY) || '';
     }
-
-    const missingBanner = document.getElementById('api-missing-banner');
-    if (missingBanner) {
-      missingBanner.classList.toggle('hidden', Boolean(apiUrl));
-    }
+    sessionToken = localStorage.getItem(STORAGE_TOKEN_KEY) || '';
+    document.getElementById('api-missing-banner')?.classList.toggle('hidden', Boolean(apiUrl));
   }
 
-  async function syncGymData({ silent = true } = {}) {
+  async function apiGet(queryParams) {
+    if (!apiUrl) throw new Error('Please scan the Unique Gym QR code or connect your Gym URL first.');
+    const sep = apiUrl.includes('?') ? '&' : '?';
+    const qs = new URLSearchParams(queryParams).toString();
+    const res = await fetch(`${apiUrl}${sep}${qs}`, { method: 'GET', redirect: 'follow' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = JSON.parse(await res.text());
+    if (data.ok === false || data.error) throw new Error(data.error || 'Server error');
+    return data;
+  }
+
+  async function apiPost(payload) {
+    if (!apiUrl) throw new Error('Please scan the Unique Gym QR code or connect your Gym URL first.');
+    const res = await fetch(apiUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = JSON.parse(await res.text());
+    if (data.ok === false || data.error) throw new Error(data.error || 'Request failed');
+    return data;
+  }
+
+  /* ==================== PUBLIC CONFIG & LIVE SCHEDULE ==================== */
+
+  function hydrateCachedConfig() {
+    try {
+      const raw = localStorage.getItem(STORAGE_CONFIG_CACHE);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.settings) liveSettings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+        if (parsed.suggestedUniqueId) suggestedUniqueId = parsed.suggestedUniqueId;
+      }
+    } catch {
+      // ignore
+    }
+    renderLiveScheduleAndFees();
+  }
+
+  async function refreshPublicConfig({ silent = true } = {}) {
     if (!apiUrl) {
       setConnectionPill('missing', 'Not Linked');
-      updateLiveUI();
-      return false;
+      renderLiveScheduleAndFees();
+      return;
     }
-
     setConnectionPill('syncing', 'Syncing');
     try {
-      const sep = apiUrl.includes('?') ? '&' : '?';
-      const res = await fetch(`${apiUrl}${sep}action=getAll`, {
-        method: 'GET',
-        redirect: 'follow',
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const text = await res.text();
-      const data = JSON.parse(text);
-      if (data.ok === false || data.error) throw new Error(data.error || 'Server error');
-
-      const s = data.settings || {};
-      liveSettings = {
-        OneMonthFee: Number(pick(s, 'OneMonthFee', 'oneMonthFee', 'MonthlyFee')) || DEFAULT_SETTINGS.OneMonthFee,
-        ThreeMonthFee: Number(pick(s, 'ThreeMonthFee', 'threeMonthFee', 'QuarterlyFee')) || DEFAULT_SETTINGS.ThreeMonthFee,
-        MorningTiming: String(pick(s, 'MorningTiming', 'morningTiming') || DEFAULT_SETTINGS.MorningTiming).trim(),
-        EveningTiming: String(pick(s, 'EveningTiming', 'eveningTiming') || DEFAULT_SETTINGS.EveningTiming).trim(),
-      };
-
-      liveMembers = (data.members || []).map((m, i) => ({
-        memberId: String(pick(m, 'memberId', 'MemberID', 'id') || `UG-${i + 1}`).trim(),
-        name: String(pick(m, 'name', 'Name') || '').trim(),
-        phone: String(pick(m, 'phone', 'Phone') || '').trim(),
-        email: String(pick(m, 'email', 'Email') || '').trim(),
-        plan: normalizePlan(pick(m, 'plan', 'Plan')),
-        joinDate: normalizeDateISO(pick(m, 'joinDate', 'JoinDate')),
-        expiryDate: normalizeDateISO(pick(m, 'expiryDate', 'ExpiryDate')),
-        status: String(pick(m, 'status', 'Status') || 'Active').trim(),
-      }));
-
+      const data = await apiGet({ action: 'getPublicConfig' });
+      liveSettings = { ...DEFAULT_SETTINGS, ...(data.settings || {}) };
+      if (data.suggestedUniqueId) suggestedUniqueId = data.suggestedUniqueId;
+      localStorage.setItem(STORAGE_CONFIG_CACHE, JSON.stringify({ settings: liveSettings, suggestedUniqueId }));
       setConnectionPill('connected', 'Live');
-      updateLiveUI();
-      if (!silent) showToast('Updated live fees & gym timings!', 'success');
-      return true;
+      renderLiveScheduleAndFees();
+      if (!silent) showToast('Synced live gym timings & fees.', 'success');
     } catch (err) {
       setConnectionPill('error', 'Offline');
-      updateLiveUI();
       if (!silent) showToast(`Sync failed: ${err.message}`, 'error');
-      return false;
     }
   }
 
-  function updateLiveUI() {
-    const mEl = document.getElementById('pwa-morning-timing');
-    const eEl = document.getElementById('pwa-evening-timing');
-    const f1 = document.getElementById('signup-fee-1m');
-    const f3 = document.getElementById('signup-fee-3m');
+  function renderLiveScheduleAndFees() {
+    const s = liveSettings;
+    const status = computeGymOpenStatus(s);
 
-    if (mEl) mEl.textContent = liveSettings.MorningTiming;
-    if (eEl) eEl.textContent = liveSettings.EveningTiming;
-    if (f1) f1.textContent = formatCurrency(liveSettings.OneMonthFee);
-    if (f3) f3.textContent = formatCurrency(liveSettings.ThreeMonthFee);
+    // Header Open/Closed badge
+    const badge = document.getElementById('live-open-badge');
+    if (badge) {
+      badge.className = status.isOpen
+        ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+        : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-rose-500/15 border-rose-500/35 text-rose-300';
+      badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${status.isOpen ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'}"></span><span>${escapeHtml(status.label)}</span>`;
+    }
+
+    setText('auth-open-status-line', status.detail);
+    setText('auth-morning-timing', s.MorningTiming);
+    setText('auth-morning-days', s.MorningDays);
+    setText('auth-morning-closed', `${s.MorningClosedDay} Morning Closed`);
+    setText('auth-evening-timing', s.EveningTiming);
+    setText('auth-evening-days', s.EveningDays);
+    setText('auth-evening-closed', `${s.EveningClosedDay} Evening Closed`);
+
+    setText('home-open-summary', `${status.label} · ${status.detail}`);
+
+    const timingsPill = document.getElementById('timings-live-pill');
+    if (timingsPill) {
+      timingsPill.textContent = status.label;
+      timingsPill.className = status.isOpen
+        ? 'px-2.5 py-1 rounded-full text-[11px] font-bold border bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+        : 'px-2.5 py-1 rounded-full text-[11px] font-bold border bg-rose-500/15 border-rose-500/35 text-rose-300';
+    }
+    setText('timings-live-desc', status.detail);
+    setText('sched-morning-days', s.MorningDays);
+    setText('sched-morning-time', s.MorningTiming);
+    setText('sched-morning-closed', `${s.MorningClosedDay} Morning Closed`);
+    setText('sched-evening-days', s.EveningDays);
+    setText('sched-evening-time', s.EveningTiming);
+    setText('sched-evening-closed', `${s.EveningClosedDay} Evening Closed`);
+
+    setText('signup-fee-1m', formatCurrency(s.OneMonthFee));
+    setText('signup-fee-3m', formatCurrency(s.ThreeMonthFee));
+    setText('sched-fee-1m', formatCurrency(s.OneMonthFee));
+    setText('sched-fee-3m', formatCurrency(s.ThreeMonthFee));
+    setText('sched-fee-6m', formatCurrency(s.SixMonthFee));
+    setText('sched-fee-1y', formatCurrency(s.OneYearFee));
 
     updateSignupDatePreview();
-  }
-
-  function getSelectedSignupPlan() {
-    const checked = document.querySelector('input[name="signup-plan"]:checked');
-    return checked ? normalizePlan(checked.value) : '1 Month';
   }
 
   function updateSignupDatePreview() {
     const preview = document.getElementById('signup-dates-preview');
     if (!preview) return;
-    const plan = getSelectedSignupPlan();
+    const checked = document.querySelector('input[name="signup-plan"]:checked');
+    const plan = checked ? checked.value : '1 Month';
     const joinDate = getTodayISO();
     const expiryDate = addDays(joinDate, plan === '3 Months' ? 90 : 30);
     const fee = plan === '3 Months' ? liveSettings.ThreeMonthFee : liveSettings.OneMonthFee;
-    preview.textContent = `Plan: ${plan} (${formatCurrency(fee)}) · Valid ${formatDisplayDate(joinDate)} → ${formatDisplayDate(expiryDate)}`;
+    preview.textContent = `Plan: ${plan} (${formatCurrency(fee)}) · ${formatDisplayDate(joinDate)} → ${formatDisplayDate(expiryDate)}`;
   }
 
-  /* ---------- Tabs ---------- */
+  /* ==================== AUTH GATE TABS & HANDLERS ==================== */
 
-  function switchTab(tab) {
-    const isSignup = tab === 'signup';
-    document.getElementById('tab-signup')?.classList.toggle('hidden', !isSignup);
-    document.getElementById('tab-check')?.classList.toggle('hidden', isSignup);
+  function switchAuthTab(tab) {
+    const tabs = ['login', 'otp', 'signup'];
+    tabs.forEach((t) => {
+      document.getElementById(`panel-${t}`)?.classList.toggle('hidden', t !== tab);
+      const btn = document.getElementById(`auth-tab-${t}`);
+      if (btn) {
+        btn.className =
+          t === tab
+            ? 'py-2.5 px-2 rounded-xl text-xs font-bold transition bg-emerald-500 text-slate-950 shadow'
+            : 'py-2.5 px-2 rounded-xl text-xs font-bold transition text-slate-300 hover:text-white';
+      }
+    });
+  }
 
-    const btnS = document.getElementById('tab-btn-signup');
-    const btnC = document.getElementById('tab-btn-check');
-    if (btnS && btnC) {
-      btnS.className = isSignup
-        ? 'py-2.5 px-3 rounded-xl text-xs font-bold transition bg-emerald-500 text-slate-950 shadow'
-        : 'py-2.5 px-3 rounded-xl text-xs font-bold transition text-slate-300 hover:text-white';
-      btnC.className = !isSignup
-        ? 'py-2.5 px-3 rounded-xl text-xs font-bold transition bg-emerald-500 text-slate-950 shadow'
-        : 'py-2.5 px-3 rounded-xl text-xs font-bold transition text-slate-300 hover:text-white';
+  function enterDashboard(token, dashboardPayload) {
+    sessionToken = token;
+    currentDashboard = dashboardPayload;
+    localStorage.setItem(STORAGE_TOKEN_KEY, token);
+    localStorage.setItem(STORAGE_DASH_CACHE, JSON.stringify(dashboardPayload));
+    if (dashboardPayload.settings) {
+      liveSettings = { ...DEFAULT_SETTINGS, ...dashboardPayload.settings };
+    }
+    showLoggedInShell(true);
+    renderDashboard();
+    renderLiveScheduleAndFees();
+  }
+
+  function showLoggedInShell(isLoggedIn) {
+    document.getElementById('auth-gate')?.classList.toggle('hidden', isLoggedIn);
+    document.getElementById('member-dashboard')?.classList.toggle('hidden', !isLoggedIn);
+    document.getElementById('member-bottom-nav')?.classList.toggle('hidden', !isLoggedIn);
+    document.getElementById('btn-header-logout')?.classList.toggle('hidden', !isLoggedIn);
+  }
+
+  async function handleLoginSubmit(e) {
+    e.preventDefault();
+    const identifier = document.getElementById('login-identifier')?.value.trim();
+    const password = document.getElementById('login-password')?.value.trim();
+    if (!identifier || !password) {
+      showToast('Enter your Unique ID / Phone / Email and Password.', 'warning');
+      return;
+    }
+
+    const btn = document.getElementById('btn-submit-login');
+    const spin = document.getElementById('login-spinner');
+    if (btn) btn.disabled = true;
+    spin?.classList.remove('hidden');
+
+    try {
+      const res = await apiPost({ action: 'memberLogin', identifier, password });
+      showToast(`Welcome back, ${res.dashboard?.member?.name || 'Member'}!`, 'success');
+      enterDashboard(res.token, res.dashboard);
+    } catch (err) {
+      showToast(err.message || 'Login failed.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+      spin?.classList.add('hidden');
     }
   }
 
-  /* ---------- Sign-Up Submit ---------- */
+  async function handleRequestOtpSubmit(e) {
+    e.preventDefault();
+    const identifier = document.getElementById('otp-identifier')?.value.trim();
+    if (!identifier) {
+      showToast('Enter your registered phone, email, or Unique ID.', 'warning');
+      return;
+    }
+
+    const btn = document.getElementById('btn-request-otp');
+    const spin = document.getElementById('otp-req-spinner');
+    if (btn) btn.disabled = true;
+    spin?.classList.remove('hidden');
+
+    try {
+      const res = await apiPost({ action: 'requestOtp', identifier, purpose: 'login' });
+      const verifyForm = document.getElementById('form-verify-otp');
+      const sentBanner = document.getElementById('otp-sent-banner');
+      verifyForm?.classList.remove('hidden');
+      if (sentBanner) {
+        const channelList = (res.channelsSent || []).map((c) => c.toUpperCase()).join(' + ');
+        sentBanner.innerHTML = `<strong>OTP Sent (${escapeHtml(channelList || 'EMAIL')})</strong><br/>${escapeHtml(res.message)}`;
+      }
+      startOtpCountdown(res.expiresInSeconds || 300);
+      showToast(res.message || '6-digit OTP sent!', 'success');
+      document.getElementById('otp-code-input')?.focus();
+    } catch (err) {
+      showToast(err.message || 'Could not send OTP.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+      spin?.classList.add('hidden');
+    }
+  }
+
+  function startOtpCountdown(seconds) {
+    if (otpCountdownTimer) clearInterval(otpCountdownTimer);
+    let remaining = seconds;
+    const el = document.getElementById('otp-countdown');
+    const tick = () => {
+      if (!el) return;
+      const m = String(Math.floor(remaining / 60)).padStart(2, '0');
+      const s = String(remaining % 60).padStart(2, '0');
+      el.textContent = `${m}:${s}`;
+      if (remaining <= 0) {
+        clearInterval(otpCountdownTimer);
+        el.textContent = 'Expired';
+      }
+      remaining--;
+    };
+    tick();
+    otpCountdownTimer = setInterval(tick, 1000);
+  }
+
+  async function handleVerifyOtpSubmit(e) {
+    e.preventDefault();
+    const identifier = document.getElementById('otp-identifier')?.value.trim();
+    const otp = document.getElementById('otp-code-input')?.value.replace(/\D/g, '').trim();
+    const newPassword = document.getElementById('otp-new-password')?.value.trim();
+
+    if (otp.length !== 6) {
+      showToast('Enter the 6-digit OTP code.', 'warning');
+      return;
+    }
+
+    const btn = document.getElementById('btn-verify-otp');
+    const spin = document.getElementById('otp-verify-spinner');
+    if (btn) btn.disabled = true;
+    spin?.classList.remove('hidden');
+
+    try {
+      const res = await apiPost({ action: 'verifyOtp', identifier, otp, newPassword });
+      if (otpCountdownTimer) clearInterval(otpCountdownTimer);
+      showToast('OTP Verified! Loading your dashboard...', 'success');
+      enterDashboard(res.token, res.dashboard);
+    } catch (err) {
+      showToast(err.message || 'Invalid OTP.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+      spin?.classList.add('hidden');
+    }
+  }
+
+  function triggerLiveUniqueIdCheck() {
+    const input = document.getElementById('signup-unique-id');
+    const statusEl = document.getElementById('signup-id-status');
+    if (!input || !statusEl) return;
+
+    const raw = input.value.trim().toUpperCase().replace(/\s+/g, '-');
+    if (!raw) {
+      statusEl.textContent = `Suggested ID: ${suggestedUniqueId} (or type a custom ID like UG-RAHUL)`;
+      statusEl.className = 'text-[11px] text-slate-400 mt-1';
+      return;
+    }
+    if (!/^[A-Z0-9][A-Z0-9_-]{2,23}$/.test(raw)) {
+      statusEl.textContent = 'Use 3–24 letters, numbers, hyphens, or underscores.';
+      statusEl.className = 'text-[11px] text-amber-300 mt-1';
+      lastCheckedUniqueId = { id: raw, available: false };
+      return;
+    }
+
+    statusEl.textContent = 'Checking availability...';
+    statusEl.className = 'text-[11px] text-sky-300 mt-1';
+
+    if (idCheckDebounce) clearTimeout(idCheckDebounce);
+    idCheckDebounce = setTimeout(async () => {
+      if (!apiUrl) return;
+      try {
+        const res = await apiGet({ action: 'checkUniqueId', uniqueId: raw });
+        if (res.suggestedId) suggestedUniqueId = res.suggestedId;
+        lastCheckedUniqueId = { id: raw, available: Boolean(res.available) };
+        statusEl.textContent = res.message;
+        statusEl.className = res.available
+          ? 'text-[11px] text-emerald-400 font-medium mt-1'
+          : 'text-[11px] text-rose-400 font-medium mt-1';
+      } catch {
+        statusEl.textContent = 'Will verify availability on submit.';
+        statusEl.className = 'text-[11px] text-slate-400 mt-1';
+      }
+    }, 280);
+  }
 
   async function handleSignupSubmit(e) {
     e.preventDefault();
-    if (!apiUrl) {
-      showToast('Please scan the Unique Gym QR code first to connect.', 'error');
-      return;
+    const errBox = document.getElementById('signup-error-box');
+    if (errBox) {
+      errBox.classList.add('hidden');
+      errBox.textContent = '';
     }
 
     const name = document.getElementById('signup-name')?.value.trim();
+    const uniqueId = document.getElementById('signup-unique-id')?.value.trim().toUpperCase();
     const phone = document.getElementById('signup-phone')?.value.trim();
-    const email = document.getElementById('signup-email')?.value.trim() || '';
-    const plan = getSelectedSignupPlan();
-    const joinDate = getTodayISO();
-    const expiryDate = addDays(joinDate, plan === '3 Months' ? 90 : 30);
+    const email = document.getElementById('signup-email')?.value.trim();
+    const password = document.getElementById('signup-password')?.value.trim();
+    const confirmPassword = document.getElementById('signup-confirm-password')?.value.trim();
+    const checked = document.querySelector('input[name="signup-plan"]:checked');
+    const plan = checked ? checked.value : '1 Month';
 
     const digits = phone.replace(/\D/g, '');
     if (!name || digits.length < 10) {
-      showToast('Please enter your full name and a valid 10-digit phone number.', 'warning');
+      showToast('Enter your full name and a valid 10-digit phone number.', 'warning');
+      return;
+    }
+    if (!email || !email.includes('@')) {
+      showToast('Enter a valid email address for OTP & renewal notices.', 'warning');
+      return;
+    }
+    if (!uniqueId || !/^[A-Z0-9][A-Z0-9_-]{2,23}$/.test(uniqueId)) {
+      showToast('Enter a valid Unique Member ID (3–24 characters, e.g. UG-RAHUL).', 'warning');
+      return;
+    }
+    if (lastCheckedUniqueId.id === uniqueId && !lastCheckedUniqueId.available) {
+      showToast('That Unique Member ID is already taken. Choose another one.', 'error');
+      return;
+    }
+    if (password.length < 4) {
+      showToast('Password must be at least 4 characters.', 'warning');
+      return;
+    }
+    if (password !== confirmPassword) {
+      showToast('Passwords do not match.', 'warning');
       return;
     }
 
+    const joinDate = getTodayISO();
+    const expiryDate = addDays(joinDate, plan === '3 Months' ? 90 : 30);
+
     const btn = document.getElementById('btn-submit-signup');
-    const spinner = document.getElementById('signup-spinner');
+    const spin = document.getElementById('signup-spinner');
     if (btn) btn.disabled = true;
-    spinner?.classList.remove('hidden');
+    spin?.classList.remove('hidden');
 
     try {
-      const res = await fetch(apiUrl, {
-        method: 'POST',
-        redirect: 'follow',
-        headers: {
-          'Content-Type': 'text/plain;charset=utf-8',
-        },
-        body: JSON.stringify({
-          action: 'registerNewMember',
-          name,
-          phone,
-          email,
-          plan,
-          joinDate,
-          expiryDate,
-        }),
+      const res = await apiPost({
+        action: 'registerNewMember',
+        name,
+        uniqueId,
+        phone,
+        email,
+        password,
+        plan,
+        joinDate,
+        expiryDate,
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const text = await res.text();
-      const data = JSON.parse(text);
-      if (data.ok === false || data.error) {
-        throw new Error(data.error || 'Could not submit registration.');
-      }
 
+      setText('signup-created-id', res.uniqueId || uniqueId);
       document.getElementById('form-member-signup')?.classList.add('hidden');
       document.getElementById('signup-success-box')?.classList.remove('hidden');
-      showToast('Registration submitted! Meet Gagan at Unique Gym reception to activate.', 'success');
-      await syncGymData({ silent: true });
+      showToast('Account registered! You can now log in.', 'success');
+      // Pre-fill login input with newly created ID
+      const loginIdInput = document.getElementById('login-identifier');
+      if (loginIdInput) loginIdInput.value = res.uniqueId || uniqueId;
     } catch (err) {
-      showToast(err.message || 'Registration failed. Please try again.', 'error');
+      if (errBox) {
+        errBox.textContent = err.message || 'Registration failed.';
+        errBox.classList.remove('hidden');
+      }
+      showToast(err.message || 'Registration failed.', 'error');
     } finally {
       if (btn) btn.disabled = false;
-      spinner?.classList.add('hidden');
+      spin?.classList.add('hidden');
     }
   }
 
-  /* ---------- Check Membership ---------- */
+  /* ==================== MEMBER DASHBOARD ==================== */
 
-  async function handleCheckMembership(e) {
-    e.preventDefault();
-    const phoneInput = document.getElementById('check-phone')?.value.trim();
-    const resultEl = document.getElementById('check-result');
-    const btn = document.getElementById('btn-check-status');
-    const spinner = document.getElementById('check-spinner');
+  async function refreshMemberDashboard({ silent = true } = {}) {
+    if (!apiUrl || !sessionToken) return;
 
-    const targetDigits = normalizePhoneDigits(phoneInput);
-    if (targetDigits.length < 10) {
-      showToast('Enter a valid 10-digit registered phone number.', 'warning');
-      return;
-    }
-
-    if (btn) btn.disabled = true;
-    spinner?.classList.remove('hidden');
+    const skel = document.getElementById('dash-skeleton');
+    if (!currentDashboard) skel?.classList.remove('hidden');
+    setConnectionPill('syncing', 'Syncing');
 
     try {
-      if (apiUrl) {
-        await syncGymData({ silent: true });
+      const data = await apiPost({ action: 'getMemberDashboard', token: sessionToken });
+      currentDashboard = data;
+      localStorage.setItem(STORAGE_DASH_CACHE, JSON.stringify(data));
+      if (data.settings) {
+        liveSettings = { ...DEFAULT_SETTINGS, ...data.settings };
       }
-      const matches = liveMembers.filter((m) => normalizePhoneDigits(m.phone) === targetDigits);
-      if (!resultEl) return;
-      resultEl.classList.remove('hidden');
-
-      if (matches.length === 0) {
-        resultEl.innerHTML = `
-          <div class="p-4 rounded-xl bg-rose-500/10 border border-rose-500/35 text-xs text-rose-200 space-y-1">
-            <p class="font-bold text-sm">Membership Not Found</p>
-            <p>No record found for <strong>${escapeHtml(phoneInput)}</strong>. If you are a new member, switch to "New Member Sign-Up".</p>
-          </div>`;
-        return;
+      setConnectionPill('connected', 'Live');
+      skel?.classList.add('hidden');
+      renderDashboard();
+      renderLiveScheduleAndFees();
+      if (!silent) showToast('Dashboard refreshed!', 'success');
+    } catch (err) {
+      skel?.classList.add('hidden');
+      if (/session|unauthorized|expired/i.test(err.message)) {
+        clearSession(false);
+        showToast('Session expired. Please login again.', 'warning');
+      } else {
+        setConnectionPill('error', 'Offline');
+        if (!silent) showToast(`Refresh failed: ${err.message}`, 'error');
       }
+    }
+  }
 
-      // Show most recent matching record
-      const member = matches[matches.length - 1];
-      const status = getEffectiveStatus(member);
-      const left = daysUntil(member.expiryDate);
+  function renderDashboard() {
+    if (!currentDashboard || !currentDashboard.member) return;
+    const m = currentDashboard.member;
+    const payments = currentDashboard.payments || [];
+    const notifications = currentDashboard.notifications || [];
 
-      const badgeStyles = {
+    const effStatus = m.effectiveStatus || m.status || 'Active';
+    const daysLeft = m.daysLeft !== undefined && m.daysLeft !== null ? Number(m.daysLeft) : daysBetween(getTodayISO(), m.expiryDate);
+    const isExpiringSoon = effStatus === 'Active' && daysLeft !== null && daysLeft >= 0 && daysLeft <= 5;
+    const displayBadge = isExpiringSoon ? 'Expiring Soon' : effStatus;
+
+    setText('card-unique-id', m.uniqueId || m.memberId);
+    setText('card-member-name', m.name);
+    setText('card-member-contact', `${m.phone || ''}${m.email ? ' · ' + m.email : ''}`);
+    setText('card-plan-name', m.plan || '1 Month');
+    setText('card-expiry-date', formatDisplayDate(m.expiryDate));
+
+    const badgeEl = document.getElementById('card-status-badge');
+    if (badgeEl) {
+      const map = {
         Active: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
-        Pending: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+        'Expiring Soon': 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+        Pending: 'bg-sky-500/15 text-sky-300 border-sky-500/40',
         Expired: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
         Inactive: 'bg-slate-700/60 text-slate-300 border-slate-600',
       };
+      badgeEl.textContent = displayBadge;
+      badgeEl.className = `shrink-0 px-3 py-1 rounded-full text-xs font-bold border ${map[displayBadge] || map.Inactive}`;
+    }
 
-      let statusNote = '';
-      if (status === 'Pending') {
-        statusNote = 'Your registration is pending activation. Meet Gagan at Unique Gym reception.';
-      } else if (status === 'Active' && left !== null) {
-        statusNote = left === 0 ? 'Your plan expires today. Please renew at reception.' : `${left} days remaining in your current plan.`;
-      } else if (status === 'Expired') {
-        statusNote = 'Your membership has expired. Visit reception to renew (1 Month or 3 Months).';
+    // Validity progress tracker
+    setText('tracker-start-date', formatDisplayDate(m.joinDate));
+    setText('tracker-end-date', formatDisplayDate(m.expiryDate));
+    const totalDays = Math.max(daysBetween(m.joinDate, m.expiryDate) || 30, 1);
+    const remainingClamped = Math.max(0, Math.min(totalDays, daysLeft ?? 0));
+    const pct = effStatus === 'Expired' ? 0 : Math.round((remainingClamped / totalDays) * 100);
+
+    const bar = document.getElementById('tracker-progress-bar');
+    const pill = document.getElementById('tracker-days-pill');
+    if (bar) {
+      bar.style.width = `${pct}%`;
+      bar.className =
+        effStatus === 'Expired'
+          ? 'h-full rounded-full bg-rose-500 transition-all duration-500'
+          : isExpiringSoon
+          ? 'h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-500'
+          : 'h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500';
+    }
+    if (pill) {
+      if (effStatus === 'Pending') {
+        pill.textContent = 'Awaiting Activation';
+        pill.className = 'text-xs font-extrabold text-sky-300';
+      } else if (effStatus === 'Expired') {
+        pill.textContent = daysLeft !== null ? `Expired ${Math.abs(daysLeft)}d ago` : 'Expired';
+        pill.className = 'text-xs font-extrabold text-rose-400';
+      } else if (daysLeft === 0) {
+        pill.textContent = 'Expires Today';
+        pill.className = 'text-xs font-extrabold text-amber-300';
+      } else {
+        pill.textContent = `${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left`;
+        pill.className = isExpiringSoon ? 'text-xs font-extrabold text-amber-300' : 'text-xs font-extrabold text-emerald-300';
       }
+    }
 
-      resultEl.innerHTML = `
-        <div class="p-4 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-3">
-          <div class="flex items-start justify-between gap-2">
-            <div>
-              <h3 class="text-base font-bold text-white">${escapeHtml(member.name)}</h3>
-              <p class="text-xs text-slate-400">${escapeHtml(member.memberId)} · ${escapeHtml(member.phone)}</p>
-            </div>
-            <span class="px-2.5 py-1 rounded-full text-xs font-bold border ${badgeStyles[status] || badgeStyles.Inactive}">
-              ${escapeHtml(status)}
-            </span>
-          </div>
+    // Owner-Only Renewal Alert Banner (strictly no self-renewal button)
+    const alertBox = document.getElementById('dash-renewal-alert');
+    const alertTitle = document.getElementById('dash-renewal-alert-title');
+    const alertMsg = document.getElementById('dash-renewal-alert-msg');
+    if (alertBox && alertTitle && alertMsg) {
+      if (effStatus === 'Expired') {
+        alertBox.className = 'rounded-2xl p-4 border bg-rose-500/10 border-rose-500/40 text-rose-100 space-y-1';
+        alertTitle.textContent = 'Membership Expired';
+        alertTitle.className = 'text-xs font-bold uppercase tracking-wider text-rose-300';
+        alertMsg.textContent =
+          'Your membership has expired. Please contact Gagan at Unique Gym reception to renew.';
+      } else if (isExpiringSoon) {
+        alertBox.className = 'rounded-2xl p-4 border bg-amber-500/10 border-amber-500/40 text-amber-100 space-y-1';
+        alertTitle.textContent = 'Membership Expiring Soon';
+        alertTitle.className = 'text-xs font-bold uppercase tracking-wider text-amber-300';
+        alertMsg.textContent =
+          'Your membership is expiring soon. Please contact Gagan at Unique Gym reception to renew.';
+      } else if (effStatus === 'Pending') {
+        alertBox.className = 'rounded-2xl p-4 border bg-sky-500/10 border-sky-500/40 text-sky-100 space-y-1';
+        alertTitle.textContent = 'Activation Pending';
+        alertTitle.className = 'text-xs font-bold uppercase tracking-wider text-sky-300';
+        alertMsg.textContent =
+          'Your account is created! Please meet Gagan at Unique Gym reception to activate your membership.';
+      } else {
+        alertBox.className = 'hidden';
+      }
+    }
 
-          ${statusNote ? `<p class="text-xs text-slate-300 bg-slate-900 rounded-xl px-3 py-2 border border-slate-800">${escapeHtml(statusNote)}</p>` : ''}
+    // Prominent Latest Renewal / Notification Banner on Home
+    const unreadNotifs = notifications.filter((n) => String(n.read).toLowerCase() !== 'true');
+    const navDot = document.getElementById('nav-inbox-dot');
+    navDot?.classList.toggle('hidden', unreadNotifs.length === 0);
 
-          <div class="grid grid-cols-2 gap-2.5 text-xs">
-            <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
-              <div class="text-slate-400">Plan</div>
-              <div class="font-bold text-white mt-0.5">${escapeHtml(member.plan)}</div>
-            </div>
-            <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
-              <div class="text-slate-400">Expiry Date</div>
-              <div class="font-bold text-emerald-300 mt-0.5">${formatDisplayDate(member.expiryDate)}</div>
-            </div>
-          </div>
+    const latestBannerNotif = unreadNotifs[0] || (notifications[0] && notifications[0].type === 'renewal' ? notifications[0] : null);
+    const notifBanner = document.getElementById('dash-notif-banner');
+    if (notifBanner) {
+      if (latestBannerNotif) {
+        notifBanner.classList.remove('hidden');
+        setText('dash-notif-banner-title', latestBannerNotif.title || 'Unique Gym Update');
+        setText('dash-notif-banner-msg', latestBannerNotif.message);
+      } else {
+        notifBanner.classList.add('hidden');
+      }
+    }
 
-          <div class="pt-2 border-t border-slate-800 space-y-1.5 text-xs">
-            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Live Unique Gym Timings</div>
-            <div class="flex justify-between text-slate-200">
-              <span class="text-slate-400">Morning:</span>
-              <span class="font-semibold">${escapeHtml(liveSettings.MorningTiming)}</span>
+    // Payments List
+    const totalPaid = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    setText('payments-total-paid', formatCurrency(totalPaid));
+    const payList = document.getElementById('member-payments-list');
+    if (payList) {
+      if (payments.length === 0) {
+        payList.innerHTML = `
+          <div class="glass-card rounded-2xl p-6 text-center text-xs text-slate-400">
+            No payment receipts recorded yet. Payments logged by Gagan at reception will appear here.
+          </div>`;
+      } else {
+        payList.innerHTML = payments
+          .map(
+            (p) => `
+          <div class="glass-card rounded-2xl p-4 flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-bold text-white">${escapeHtml(p.plan || m.plan || 'Membership')}</span>
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-800 border border-white/10 text-slate-300">${escapeHtml(p.method || 'Cash')}</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">${formatDisplayDate(p.paymentDate)} · Ref: <span class="font-mono text-slate-300">${escapeHtml(p.paymentId)}</span></p>
+              ${p.notes ? `<p class="text-[11px] text-slate-400 mt-1">${escapeHtml(p.notes)}</p>` : ''}
             </div>
-            <div class="flex justify-between text-slate-200">
-              <span class="text-slate-400">Evening:</span>
-              <span class="font-semibold">${escapeHtml(liveSettings.EveningTiming)}</span>
-            </div>
-          </div>
-        </div>`;
-    } finally {
-      if (btn) btn.disabled = false;
-      spinner?.classList.add('hidden');
+            <div class="text-base font-extrabold text-emerald-400 shrink-0">${formatCurrency(p.amount)}</div>
+          </div>`
+          )
+          .join('');
+      }
+    }
+
+    // Inbox List
+    const inboxList = document.getElementById('member-inbox-list');
+    if (inboxList) {
+      if (notifications.length === 0) {
+        inboxList.innerHTML = `
+          <div class="glass-card rounded-2xl p-6 text-center text-xs text-slate-400">
+            No notifications yet. Renewal confirmations &amp; gym updates will show up here.
+          </div>`;
+      } else {
+        inboxList.innerHTML = notifications
+          .map((n) => {
+            const isUnread = String(n.read).toLowerCase() !== 'true';
+            const borderCls =
+              n.type === 'renewal'
+                ? 'border-emerald-500/40'
+                : n.type === 'reminder'
+                ? 'border-amber-500/35'
+                : 'border-white/10';
+            return `
+              <div class="glass-card rounded-2xl p-4 ${borderCls} space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    ${isUnread ? '<span class="w-2 h-2 rounded-full bg-emerald-400"></span>' : ''}
+                    <span class="text-xs font-bold text-white">${escapeHtml(n.title || 'Update')}</span>
+                  </div>
+                  <span class="text-[10px] text-slate-400">${formatDisplayDate(n.createdAt)}</span>
+                </div>
+                <p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(n.message)}</p>
+              </div>`;
+          })
+          .join('');
+      }
     }
   }
 
-  /* ---------- PWA Install Handling (Android + iOS) ---------- */
+  function switchDashTab(tab) {
+    activeDashTab = tab;
+    ['home', 'payments', 'inbox', 'timings'].forEach((t) => {
+      document.getElementById(`dash-tab-${t}`)?.classList.toggle('hidden', t !== tab);
+    });
+    document.querySelectorAll('.dash-nav-btn').forEach((btn) => {
+      const active = btn.getAttribute('data-dash-tab') === tab;
+      btn.className = active
+        ? 'dash-nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 transition'
+        : 'dash-nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-slate-400 hover:text-slate-200 transition';
+    });
+  }
 
-  function setupPwaInstall() {
+  async function markAllNotificationsRead() {
+    if (!sessionToken) return;
+    try {
+      await apiPost({ action: 'markNotificationsRead', token: sessionToken });
+      if (currentDashboard && Array.isArray(currentDashboard.notifications)) {
+        currentDashboard.notifications.forEach((n) => {
+          n.read = 'true';
+        });
+        localStorage.setItem(STORAGE_DASH_CACHE, JSON.stringify(currentDashboard));
+        renderDashboard();
+      }
+      showToast('All notifications marked as read.', 'success');
+    } catch {
+      // silent
+    }
+  }
+
+  async function clearSession(notifyServer = true) {
+    const oldToken = sessionToken;
+    sessionToken = '';
+    currentDashboard = null;
+    localStorage.removeItem(STORAGE_TOKEN_KEY);
+    localStorage.removeItem(STORAGE_DASH_CACHE);
+    showLoggedInShell(false);
+    switchAuthTab('login');
+    if (notifyServer && oldToken && apiUrl) {
+      try {
+        await apiPost({ action: 'memberLogout', token: oldToken });
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /* ==================== PWA INSTALL & IN-APP AUTO-UPDATE ==================== */
+
+  function showUpdateBanner(newVersion) {
+    const banner = document.getElementById('update-banner');
+    const text = document.getElementById('update-banner-text');
+    if (text) {
+      text.textContent = newVersion
+        ? `New Update Available (v${newVersion}) — Tap to refresh!`
+        : 'New Update Available — Update Now!';
+    }
+    banner?.classList.remove('hidden');
+  }
+
+  async function checkRemoteVersion() {
+    try {
+      const res = await fetch(`../version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.version && compareVersions(data.version, APP_VERSION) > 0) {
+        showUpdateBanner(data.version);
+      }
+    } catch {
+      // ignore offline
+    }
+  }
+
+  function setupPwaAndUpdates() {
     const banner = document.getElementById('install-banner');
     const bannerSub = document.getElementById('install-banner-sub');
     const installBtn = document.getElementById('btn-install-app');
@@ -446,72 +939,135 @@
 
     const isStandalone =
       window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-    if (isStandalone) return;
+    if (!isStandalone) {
+      const isIOS = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
+      if (isIOS && banner) {
+        banner.classList.remove('hidden');
+        if (bannerSub) bannerSub.textContent = 'Add Unique Gym to your iPhone Home Screen.';
+      }
 
-    const isIOS = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
-    if (isIOS && banner) {
-      banner.classList.remove('hidden');
-      if (bannerSub) bannerSub.textContent = 'Add Unique Gym to your iPhone Home Screen.';
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        banner?.classList.remove('hidden');
+      });
+
+      installBtn?.addEventListener('click', async () => {
+        if (deferredInstallPrompt) {
+          deferredInstallPrompt.prompt();
+          const choice = await deferredInstallPrompt.userChoice;
+          if (choice?.outcome === 'accepted') banner?.classList.add('hidden');
+          deferredInstallPrompt = null;
+        } else if (isIOS && iosModal) {
+          iosModal.classList.remove('hidden');
+          iosModal.classList.add('flex');
+        } else {
+          showToast('Use your browser menu → "Install app" or "Add to Home Screen".', 'info');
+        }
+      });
+
+      const closeIos = () => {
+        iosModal?.classList.add('hidden');
+        iosModal?.classList.remove('flex');
+      };
+      document.getElementById('btn-close-ios-guide')?.addEventListener('click', closeIos);
+      document.getElementById('btn-ios-got-it')?.addEventListener('click', closeIos);
     }
 
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      deferredInstallPrompt = e;
-      if (banner) banner.classList.remove('hidden');
-      if (bannerSub) bannerSub.textContent = 'Install for quick offline access & status checks.';
-    });
+    if ('serviceWorker' in navigator) {
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (refreshing) return;
+        refreshing = true;
+        window.location.reload();
+      });
 
-    installBtn?.addEventListener('click', async () => {
-      if (deferredInstallPrompt) {
-        deferredInstallPrompt.prompt();
-        const choice = await deferredInstallPrompt.userChoice;
-        if (choice?.outcome === 'accepted') {
-          banner?.classList.add('hidden');
-          showToast('Installing Unique Gym App...', 'success');
+      navigator.serviceWorker
+        .register('./sw.js')
+        .then((reg) => {
+          if (reg.waiting) {
+            waitingSw = reg.waiting;
+            showUpdateBanner('');
+          }
+          reg.addEventListener('updatefound', () => {
+            const newWorker = reg.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener('statechange', () => {
+              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                waitingSw = newWorker;
+                showUpdateBanner('');
+              }
+            });
+          });
+          setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+        })
+        .catch(() => {});
+    }
+
+    document.getElementById('btn-apply-update')?.addEventListener('click', async () => {
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        deferredInstallPrompt = null;
-      } else if (isIOS && iosModal) {
-        iosModal.classList.remove('hidden');
-        iosModal.classList.add('flex');
-      } else {
-        showToast('Use your browser menu → "Install app" or "Add to Home Screen".', 'info');
+        if (waitingSw) {
+          waitingSw.postMessage({ type: 'SKIP_WAITING' });
+        } else {
+          window.location.reload();
+        }
+      } catch {
+        window.location.reload();
       }
     });
 
-    const closeIos = () => {
-      iosModal?.classList.add('hidden');
-      iosModal?.classList.remove('flex');
-    };
-    document.getElementById('btn-close-ios-guide')?.addEventListener('click', closeIos);
-    document.getElementById('btn-ios-got-it')?.addEventListener('click', closeIos);
-
-    window.addEventListener('appinstalled', () => {
-      banner?.classList.add('hidden');
-      showToast('Unique Gym App installed!', 'success');
+    checkRemoteVersion();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        checkRemoteVersion();
+        renderLiveScheduleAndFees();
+      }
     });
-
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {
-        // Ignore registration error on file:// preview
-      });
-    }
   }
 
-  /* ---------- Init ---------- */
+  /* ==================== INIT ==================== */
 
   document.addEventListener('DOMContentLoaded', () => {
     initApiFromUrlOrStorage();
-    setupPwaInstall();
+    hydrateCachedConfig();
+    setupPwaAndUpdates();
 
-    document.getElementById('tab-btn-signup')?.addEventListener('click', () => switchTab('signup'));
-    document.getElementById('tab-btn-check')?.addEventListener('click', () => switchTab('check'));
-    document.getElementById('btn-pwa-refresh')?.addEventListener('click', () => syncGymData({ silent: false }));
+    // Auth tab buttons
+    document.getElementById('auth-tab-login')?.addEventListener('click', () => switchAuthTab('login'));
+    document.getElementById('auth-tab-otp')?.addEventListener('click', () => switchAuthTab('otp'));
+    document.getElementById('auth-tab-signup')?.addEventListener('click', () => switchAuthTab('signup'));
+    document.getElementById('btn-goto-otp')?.addEventListener('click', () => switchAuthTab('otp'));
+    document.getElementById('btn-goto-signup')?.addEventListener('click', () => switchAuthTab('signup'));
+    document.getElementById('btn-auth-refresh')?.addEventListener('click', () => refreshPublicConfig({ silent: false }));
 
-    document.querySelectorAll('input[name="signup-plan"]').forEach((radio) => {
-      radio.addEventListener('change', updateSignupDatePreview);
-    });
-
+    // Forms
+    document.getElementById('form-member-login')?.addEventListener('submit', handleLoginSubmit);
+    document.getElementById('form-request-otp')?.addEventListener('submit', handleRequestOtpSubmit);
+    document.getElementById('form-verify-otp')?.addEventListener('submit', handleVerifyOtpSubmit);
     document.getElementById('form-member-signup')?.addEventListener('submit', handleSignupSubmit);
+
+    // Signup live Unique ID check & auto-suggest
+    document.getElementById('signup-unique-id')?.addEventListener('input', triggerLiveUniqueIdCheck);
+    document.getElementById('btn-suggest-id')?.addEventListener('click', () => {
+      const inp = document.getElementById('signup-unique-id');
+      if (inp) {
+        inp.value = suggestedUniqueId;
+        triggerLiveUniqueIdCheck();
+      }
+    });
+    document.querySelectorAll('input[name="signup-plan"]').forEach((r) => {
+      r.addEventListener('change', updateSignupDatePreview);
+    });
+    document.getElementById('btn-signup-goto-login')?.addEventListener('click', () => {
+      document.getElementById('form-member-signup')?.reset();
+      document.getElementById('form-member-signup')?.classList.remove('hidden');
+      document.getElementById('signup-success-box')?.classList.add('hidden');
+      switchAuthTab('login');
+    });
     document.getElementById('btn-signup-another')?.addEventListener('click', () => {
       document.getElementById('form-member-signup')?.reset();
       document.getElementById('form-member-signup')?.classList.remove('hidden');
@@ -519,12 +1075,26 @@
       updateSignupDatePreview();
     });
 
-    document.getElementById('form-check-membership')?.addEventListener('submit', handleCheckMembership);
+    // Dashboard controls
+    document.querySelectorAll('.dash-nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchDashTab(btn.getAttribute('data-dash-tab')));
+    });
+    document.getElementById('btn-open-inbox-from-banner')?.addEventListener('click', () => switchDashTab('inbox'));
+    document.getElementById('btn-dash-refresh')?.addEventListener('click', () => refreshMemberDashboard({ silent: false }));
+    document.getElementById('btn-mark-notifs-read')?.addEventListener('click', markAllNotificationsRead);
+    document.getElementById('btn-header-logout')?.addEventListener('click', () => {
+      clearSession(true);
+      showToast('Signed out.', 'info');
+    });
+    document.getElementById('btn-logout-full')?.addEventListener('click', () => {
+      clearSession(true);
+      showToast('Signed out.', 'info');
+    });
 
+    // Manual API link
     document.getElementById('form-manual-api')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const raw = document.getElementById('manual-api-input')?.value.trim();
-      const resolved = resolveApiUrl(raw);
+      const resolved = resolveApiUrl(document.getElementById('manual-api-input')?.value);
       if (!resolved) {
         showToast('Enter a valid Apps Script Deployment ID or /exec URL.', 'error');
         return;
@@ -532,10 +1102,32 @@
       apiUrl = resolved;
       localStorage.setItem(STORAGE_API_KEY, resolved);
       document.getElementById('api-missing-banner')?.classList.add('hidden');
-      await syncGymData({ silent: false });
+      await refreshPublicConfig({ silent: false });
     });
 
-    updateLiveUI();
-    syncGymData({ silent: true });
+    // Stale-while-revalidate instant restore if already logged in
+    if (sessionToken) {
+      showLoggedInShell(true);
+      try {
+        const cached = localStorage.getItem(STORAGE_DASH_CACHE);
+        if (cached) {
+          currentDashboard = JSON.parse(cached);
+          if (currentDashboard.settings) {
+            liveSettings = { ...DEFAULT_SETTINGS, ...currentDashboard.settings };
+          }
+          renderDashboard();
+          renderLiveScheduleAndFees();
+        }
+      } catch {
+        // ignore
+      }
+      refreshMemberDashboard({ silent: true });
+    } else {
+      showLoggedInShell(false);
+      refreshPublicConfig({ silent: true });
+    }
+
+    // Keep IST Open/Closed indicator fresh every minute
+    setInterval(renderLiveScheduleAndFees, 60000);
   });
 })();

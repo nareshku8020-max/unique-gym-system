@@ -12,8 +12,10 @@ function pick(obj, ...keys) {
 }
 
 function normalizeMember(raw, index) {
+  const uid = String(pick(raw, 'uniqueId', 'UniqueID', 'memberId', 'MemberID', 'MemberId', 'id') || `UG-${index + 1}`).trim();
   return {
-    memberId: String(pick(raw, 'memberId', 'MemberID', 'MemberId', 'id', 'ID') || `UG-${index + 1}`).trim(),
+    memberId: uid,
+    uniqueId: uid,
     name: String(pick(raw, 'name', 'Name', 'fullName', 'FullName') || '').trim(),
     phone: String(pick(raw, 'phone', 'Phone', 'mobile', 'Mobile') || '').trim(),
     email: String(pick(raw, 'email', 'Email') || '').trim(),
@@ -21,6 +23,7 @@ function normalizeMember(raw, index) {
     joinDate: normalizeDateISO(pick(raw, 'joinDate', 'JoinDate', 'startDate')),
     expiryDate: normalizeDateISO(pick(raw, 'expiryDate', 'ExpiryDate', 'endDate')),
     status: String(pick(raw, 'status', 'Status') || 'Active').trim(),
+    hasPassword: Boolean(raw.hasPassword),
   };
 }
 
@@ -33,14 +36,14 @@ function normalizePayment(raw, index) {
     paymentDate: normalizeDateISO(pick(raw, 'paymentDate', 'PaymentDate', 'date', 'Date')),
     method: String(pick(raw, 'method', 'Method', 'paymentMethod') || 'Cash').trim(),
     notes: String(pick(raw, 'notes', 'Notes', 'note') || '').trim(),
+    plan: String(pick(raw, 'plan', 'Plan') || '').trim(),
   };
 }
 
 function normalizeAttendance(raw, index) {
   return {
     logId: String(
-      pick(raw, 'logId', 'LogID', 'LogId', 'attendanceId', 'AttendanceID', 'AttendanceId', 'id', 'ID') ||
-        `ATT-${index + 1}`
+      pick(raw, 'logId', 'LogID', 'LogId', 'attendanceId', 'AttendanceID', 'id', 'ID') || `ATT-${index + 1}`
     ).trim(),
     memberId: String(pick(raw, 'memberId', 'MemberID', 'MemberId') || '').trim(),
     memberName: String(pick(raw, 'memberName', 'MemberName', 'name', 'Name') || '').trim(),
@@ -51,14 +54,26 @@ function normalizeAttendance(raw, index) {
 
 function normalizeSettings(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
+  const d = APP_CONFIG.DEFAULT_SETTINGS;
   return {
-    OneMonthFee: Number(pick(s, 'OneMonthFee', 'oneMonthFee', 'MonthlyFee')) || APP_CONFIG.DEFAULT_SETTINGS.OneMonthFee,
-    ThreeMonthFee:
-      Number(pick(s, 'ThreeMonthFee', 'threeMonthFee', 'QuarterlyFee')) || APP_CONFIG.DEFAULT_SETTINGS.ThreeMonthFee,
-    MorningTiming:
-      String(pick(s, 'MorningTiming', 'morningTiming') || APP_CONFIG.DEFAULT_SETTINGS.MorningTiming).trim(),
-    EveningTiming:
-      String(pick(s, 'EveningTiming', 'eveningTiming') || APP_CONFIG.DEFAULT_SETTINGS.EveningTiming).trim(),
+    OneMonthFee: Number(pick(s, 'OneMonthFee', 'oneMonthFee', 'MonthlyFee')) || d.OneMonthFee,
+    ThreeMonthFee: Number(pick(s, 'ThreeMonthFee', 'threeMonthFee', 'QuarterlyFee')) || d.ThreeMonthFee,
+    SixMonthFee: Number(pick(s, 'SixMonthFee', 'sixMonthFee')) || d.SixMonthFee,
+    OneYearFee: Number(pick(s, 'OneYearFee', 'oneYearFee')) || d.OneYearFee,
+    MorningTiming: String(pick(s, 'MorningTiming', 'morningTiming') || d.MorningTiming).trim(),
+    MorningDays: String(pick(s, 'MorningDays', 'morningDays') || d.MorningDays).trim(),
+    MorningClosedDay: String(pick(s, 'MorningClosedDay', 'morningClosedDay') || d.MorningClosedDay).trim(),
+    EveningTiming: String(pick(s, 'EveningTiming', 'eveningTiming') || d.EveningTiming).trim(),
+    EveningDays: String(pick(s, 'EveningDays', 'eveningDays') || d.EveningDays).trim(),
+    EveningClosedDay: String(pick(s, 'EveningClosedDay', 'eveningClosedDay') || d.EveningClosedDay).trim(),
+    GymName: String(pick(s, 'GymName') || d.GymName).trim(),
+    OwnerName: String(pick(s, 'OwnerName') || d.OwnerName).trim(),
+    OwnerPhone: String(pick(s, 'OwnerPhone') || '').trim(),
+    OtpWebhookUrl: String(pick(s, 'OtpWebhookUrl') || '').trim(),
+    WhatsAppWebhookUrl: String(pick(s, 'WhatsAppWebhookUrl') || '').trim(),
+    WhatsAppPhoneNumberId: String(pick(s, 'WhatsAppPhoneNumberId') || '').trim(),
+    hasOtpApiKey: Boolean(s.hasOtpApiKey),
+    hasWhatsAppApiToken: Boolean(s.hasWhatsAppApiToken),
   };
 }
 
@@ -84,16 +99,17 @@ export async function fetchAllFromUrl(apiUrl) {
   }
 
   const sep = targetUrl.includes('?') ? '&' : '?';
-  const res = await fetch(`${targetUrl}${sep}action=getAll`, {
-    method: 'GET',
-    redirect: 'follow',
-  });
+  // Prefer single combined getOwnerDashboard endpoint; fall back to getAll for legacy deployments
+  let res = await fetch(`${targetUrl}${sep}action=getOwnerDashboard`, { method: 'GET', redirect: 'follow' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}: Failed to connect to Google Sheets.`);
+  let data = await parseJsonSafe(res);
 
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}: Failed to connect to Google Sheets.`);
+  if (data.ok === false && /Unsupported GET action/i.test(String(data.error || ''))) {
+    res = await fetch(`${targetUrl}${sep}action=getAll`, { method: 'GET', redirect: 'follow' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: Failed to connect to Google Sheets.`);
+    data = await parseJsonSafe(res);
   }
 
-  const data = await parseJsonSafe(res);
   if (data.ok === false || data.status === 'error' || data.error) {
     throw new Error(data.error || data.message || 'Server returned an error.');
   }
@@ -106,6 +122,7 @@ export async function fetchAllFromUrl(apiUrl) {
     members: (data.members || []).map(normalizeMember),
     payments: (data.payments || []).map(normalizePayment),
     attendance: (data.attendance || []).map(normalizeAttendance),
+    reminderLogs: Array.isArray(data.reminderLogs) ? data.reminderLogs : [],
     settings: normalizeSettings(data.settings),
   };
 }
@@ -113,15 +130,13 @@ export async function fetchAllFromUrl(apiUrl) {
 export async function postAction(payload, overrideUrl = null) {
   const targetUrl = String(overrideUrl || getSavedApiUrl()).trim();
   if (!targetUrl) {
-    throw new Error('Google Apps Script URL is not configured. Open Database Settings first.');
+    throw new Error('Google Apps Script URL is not configured. Open Settings first.');
   }
 
   const res = await fetch(targetUrl, {
     method: 'POST',
     redirect: 'follow',
-    headers: {
-      'Content-Type': 'text/plain;charset=utf-8',
-    },
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify(payload),
   });
 
@@ -140,80 +155,43 @@ export async function postAction(payload, overrideUrl = null) {
 export const api = {
   getAll: (url) => fetchAllFromUrl(url),
 
-  addMember: ({ name, phone, email, plan, joinDate, expiryDate }) =>
-    postAction({
-      action: 'addMember',
-      name,
-      phone,
-      email,
-      plan,
-      joinDate,
-      expiryDate,
-    }),
+  checkUniqueId: async (uniqueId) => {
+    const targetUrl = getSavedApiUrl();
+    if (!targetUrl) throw new Error('API URL not configured.');
+    const sep = targetUrl.includes('?') ? '&' : '?';
+    const res = await fetch(`${targetUrl}${sep}action=checkUniqueId&uniqueId=${encodeURIComponent(uniqueId)}`, {
+      method: 'GET',
+      redirect: 'follow',
+    });
+    return parseJsonSafe(res);
+  },
 
-  registerNewMember: ({ name, phone, email, plan, joinDate, expiryDate }) =>
-    postAction({
-      action: 'registerNewMember',
-      name,
-      phone,
-      email,
-      plan,
-      joinDate,
-      expiryDate,
-    }),
+  addMember: (payload) => postAction({ action: 'addMember', ...payload }),
 
-  updateMemberStatus: ({ memberId, status, expiryDate }) =>
-    postAction({
-      action: 'updateMemberStatus',
-      memberId,
-      status,
-      expiryDate,
-    }),
+  approveMember: (payload) => postAction({ action: 'approveMember', ...payload }),
 
-  ownerEditMember: ({ ownerPin, memberId, plan, joinDate, expiryDate, status }) =>
-    postAction({
-      action: 'ownerEditMember',
-      ownerPin,
-      memberId,
-      plan,
-      joinDate,
-      expiryDate,
-      status,
-    }),
+  rejectMember: (payload) => postAction({ action: 'rejectMember', ...payload }),
 
-  addPayment: ({ memberId, memberName, amount, paymentDate, method, notes }) =>
-    postAction({
-      action: 'addPayment',
-      memberId,
-      memberName,
-      amount,
-      paymentDate,
-      method,
-      notes,
-    }),
+  renewMembership: (payload) => postAction({ action: 'renewMembership', ...payload }),
+
+  deleteMember: (payload) => postAction({ action: 'deleteMember', ...payload }),
+
+  sendBulkReminders: (payload) => postAction({ action: 'sendBulkReminders', ...payload }),
+
+  updateMemberStatus: ({ memberId, status, expiryDate, plan }) =>
+    postAction({ action: 'updateMemberStatus', memberId, status, expiryDate, plan }),
+
+  ownerEditMember: (payload) => postAction({ action: 'ownerEditMember', ...payload }),
+
+  addPayment: ({ memberId, memberName, amount, paymentDate, method, notes, plan }) =>
+    postAction({ action: 'addPayment', memberId, memberName, amount, paymentDate, method, notes, plan }),
 
   markAttendance: ({ memberId, memberName, date, checkInTime }) =>
-    postAction({
-      action: 'markAttendance',
-      memberId,
-      memberName,
-      date,
-      checkInTime,
-    }),
+    postAction({ action: 'markAttendance', memberId, memberName, date, checkInTime }),
 
   ownerEditAttendance: ({ ownerPin, logId, date, checkInTime }) =>
-    postAction({
-      action: 'ownerEditAttendance',
-      ownerPin,
-      logId,
-      date,
-      checkInTime,
-    }),
+    postAction({ action: 'ownerEditAttendance', ownerPin, logId, date, checkInTime }),
 
   updateSettings: ({ ownerPin, settings }) =>
-    postAction({
-      action: 'updateSettings',
-      ownerPin,
-      settings,
-    }),
+    postAction({ action: 'updateSettings', ownerPin, settings }),
 };

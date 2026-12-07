@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https:;" />
+  <meta name="theme-color" content="#090D16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="UG Owner" />
+  <title>Unique Gym — Owner Console</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./css/tailwind.css" />
+</head>
+<body class="bg-[#090D16] text-slate-100 min-h-screen flex flex-col">
+
+  <!-- Ambient Top Glow -->
+  <div class="pointer-events-none fixed inset-x-0 top-0 h-56 bg-gradient-to-b from-emerald-500/10 via-transparent to-transparent -z-10"></div>
+
+  <!-- In-App Update Available Banner -->
+  <div id="owner-update-banner" class="hidden sticky top-0 z-50 bg-emerald-500 text-slate-950 px-4 py-2.5 shadow-lg">
+    <div class="max-w-lg mx-auto flex items-center justify-between gap-3">
+      <span id="owner-update-text" class="text-xs font-bold">New Update Available!</span>
+      <button id="btn-owner-apply-update" type="button"
+        class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-extrabold bg-slate-950 text-emerald-300">
+        Update Now
+      </button>
+    </div>
+  </div>
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 glass-header px-4 py-3.5">
+    <div class="max-w-lg mx-auto flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <img src="./icons/icon-192.png" alt="Unique Gym" class="w-10 h-10 rounded-xl border border-emerald-500/40 shadow-glow shrink-0" />
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base font-bold text-white leading-tight truncate">Unique Gym</h1>
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/35">Owner</span>
+          </div>
+          <p id="owner-header-sub" class="text-[11px] text-emerald-400/90 font-medium truncate">Gagan's Mobile Console · v2.0</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btn-owner-refresh" type="button" title="Sync Now"
+          class="hidden p-2 rounded-xl bg-slate-900/90 border border-white/10 text-emerald-300 hover:bg-slate-800 transition">
+          <svg id="owner-refresh-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+        </button>
+        <div id="owner-conn-pill" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border bg-amber-500/15 border-amber-500/35 text-amber-300">
+          <span id="owner-conn-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+          <span id="owner-conn-text">Locked</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="flex-1 w-full max-w-lg mx-auto px-4 py-4 space-y-4 pb-24">
+
+    <!-- Install App Banner -->
+    <div id="owner-install-banner" class="hidden glass-card rounded-2xl p-3.5 flex items-center justify-between gap-3 border-emerald-500/30">
+      <div class="min-w-0">
+        <p class="text-xs font-bold text-white">Install Owner Console App</p>
+        <p class="text-[11px] text-emerald-200/80 mt-0.5">Pin Gagan's Owner App to your Home Screen.</p>
+      </div>
+      <button id="btn-owner-install" type="button"
+        class="shrink-0 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950">
+        Install
+      </button>
+    </div>
+
+    <!-- ==================== OWNER PIN LOGIN GATE ==================== -->
+    <section id="owner-login-gate" class="glass-card rounded-3xl p-6 space-y-5 mt-4 fade-in">
+      <div class="text-center space-y-1.5">
+        <div class="mx-auto w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400">
+          <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+        </div>
+        <h2 class="text-lg font-extrabold text-white">Owner Authentication</h2>
+        <p class="text-xs text-slate-400">Enter Gagan's Owner PIN to manage Unique Gym from your phone.</p>
+      </div>
+
+      <form id="form-owner-login" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Google Apps Script URL or Deployment ID *</label>
+          <input id="owner-login-api" type="text" required placeholder="AKfycb... or https://script.google.com/macros/s/.../exec"
+            class="w-full px-3.5 py-3 rounded-xl bg-[#090D16] border border-white/10 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Gagan's Owner PIN / Password *</label>
+          <input id="owner-login-pin" type="password" required autocomplete="current-password" placeholder="Enter secret Owner PIN"
+            class="w-full px-3.5 py-3 rounded-xl bg-[#090D16] border border-white/10 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <input id="owner-remember-pin" type="checkbox" checked class="rounded border-slate-600 bg-slate-900 text-emerald-500" />
+          <span>Keep me signed in on this device</span>
+        </label>
+
+        <button id="btn-owner-login-submit" type="submit"
+          class="w-full py-3.5 rounded-xl text-sm font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-50 flex items-center justify-center gap-2 shadow-glow transition">
+          <span id="owner-login-spinner" class="hidden spinner w-4 h-4"></span>
+          <span>Unlock Owner Console</span>
+        </button>
+      </form>
+    </section>
+
+    <!-- ==================== OWNER WORKSPACE (AUTHENTICATED) ==================== -->
+    <div id="owner-workspace" class="hidden space-y-4">
+
+      <!-- Skeleton -->
+      <div id="owner-skeleton" class="hidden space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div class="h-24 rounded-2xl skeleton"></div>
+          <div class="h-24 rounded-2xl skeleton"></div>
+          <div class="h-24 rounded-2xl skeleton"></div>
+          <div class="h-24 rounded-2xl skeleton"></div>
+        </div>
+        <div class="h-44 rounded-2xl skeleton"></div>
+      </div>
+
+      <!-- TAB 1: DASHBOARD -->
+      <section id="otab-dashboard" class="space-y-4 fade-in">
+        <!-- Live Open/Closed IST Strip -->
+        <div class="glass-card rounded-2xl p-3.5 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span id="owner-open-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold border"></span>
+              <span class="text-[11px] text-slate-400">Live IST Schedule</span>
+            </div>
+            <p id="owner-open-detail" class="text-xs font-medium text-slate-200 mt-1 truncate"></p>
+          </div>
+          <button id="btn-quick-add-member" type="button"
+            class="shrink-0 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-glow transition">
+            + Member
+          </button>
+        </div>
+
+        <!-- 6 Live KPI Cards -->
+        <div class="grid grid-cols-2 gap-3">
+          <div class="glass-card rounded-2xl p-4">
+            <div class="text-[11px] font-medium text-slate-400">Total Members</div>
+            <div id="okpi-total" class="text-2xl font-extrabold text-white mt-1">0</div>
+          </div>
+          <div class="glass-card rounded-2xl p-4 border-emerald-500/25">
+            <div class="text-[11px] font-medium text-emerald-400">Active Members</div>
+            <div id="okpi-active" class="text-2xl font-extrabold text-emerald-300 mt-1">0</div>
+          </div>
+          <div class="glass-card rounded-2xl p-4 border-amber-500/25">
+            <div class="text-[11px] font-medium text-amber-400">Expiring (5 Days)</div>
+            <div id="okpi-expiring" class="text-2xl font-extrabold text-amber-300 mt-1">0</div>
+          </div>
+          <div class="glass-card rounded-2xl p-4 border-rose-500/25">
+            <div class="text-[11px] font-medium text-rose-400">Expired</div>
+            <div id="okpi-expired" class="text-2xl font-extrabold text-rose-300 mt-1">0</div>
+          </div>
+          <div class="glass-card rounded-2xl p-4 border-sky-500/25">
+            <div class="text-[11px] font-medium text-sky-400">Pending Requests</div>
+            <div id="okpi-pending" class="text-2xl font-extrabold text-sky-300 mt-1">0</div>
+          </div>
+          <div class="glass-card rounded-2xl p-4 border-teal-500/25">
+            <div class="text-[11px] font-medium text-teal-400">Monthly Collection</div>
+            <div id="okpi-collection" class="text-xl font-extrabold text-teal-300 mt-1">₹0</div>
+          </div>
+        </div>
+
+        <!-- Pending Approvals Section -->
+        <div class="glass-card rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-bold text-white">Pending Registrations</h2>
+              <p class="text-[11px] text-slate-400">Approving logs initial payment &amp; sends welcome notice</p>
+            </div>
+            <span id="dash-pending-pill" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/35">0</span>
+          </div>
+          <div id="owner-dash-pending" class="space-y-2.5"></div>
+        </div>
+
+        <!-- Expiring Soon & Expired Quick Action -->
+        <div class="glass-card rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-bold text-white">Due for Renewal</h2>
+              <p class="text-[11px] text-slate-400">Expiring within 5 days or recently expired</p>
+            </div>
+            <button id="btn-goto-reminders" type="button" class="text-xs font-bold text-emerald-400 hover:text-emerald-300">
+              Bulk Remind →
+            </button>
+          </div>
+          <div id="owner-dash-due" class="space-y-2.5"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: MEMBERS DIRECTORY -->
+      <section id="otab-members" class="hidden space-y-3 fade-in">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">Members Directory</h2>
+            <p id="owner-members-count" class="text-xs text-slate-400">0 members</p>
+          </div>
+          <button id="btn-members-add" type="button"
+            class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
+            + Add Member
+          </button>
+        </div>
+
+        <!-- Search & Filter Pills -->
+        <div class="space-y-2.5">
+          <input id="owner-member-search" type="search" placeholder="Search Name, Unique ID (UG-...), or Phone..."
+            class="w-full px-3.5 py-3 rounded-xl bg-[#0F172A] border border-white/10 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+          <div class="flex gap-1.5 overflow-x-auto pb-1">
+            <button type="button" data-mfilter="All" class="mfilter-pill shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950">All</button>
+            <button type="button" data-mfilter="Active" class="mfilter-pill shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 border border-white/10 text-slate-300">Active</button>
+            <button type="button" data-mfilter="Expiring" class="mfilter-pill shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 border border-white/10 text-slate-300">Expiring (5d)</button>
+            <button type="button" data-mfilter="Expired" class="mfilter-pill shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 border border-white/10 text-slate-300">Expired</button>
+            <button type="button" data-mfilter="Pending" class="mfilter-pill shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 border border-white/10 text-slate-300">Pending</button>
+          </div>
+        </div>
+
+        <div id="owner-members-list" class="space-y-2.5"></div>
+      </section>
+
+      <!-- TAB 3: BULK FEE REMINDERS -->
+      <section id="otab-reminders" class="hidden space-y-4 fade-in">
+        <div>
+          <h2 class="text-base font-bold text-white">Bulk Fee Reminders</h2>
+          <p class="text-xs text-slate-400">Expiring soon &amp; expired members are pre-selected. Send to everyone in 1 click!</p>
+        </div>
+
+        <!-- 1-Click Send All Card -->
+        <div class="glass-card rounded-2xl p-4 space-y-3 border-emerald-500/30">
+          <div class="flex items-center justify-between gap-2">
+            <span id="bulk-selected-count" class="text-xs font-bold text-emerald-300">0 selected</span>
+            <div class="flex gap-2 text-xs">
+              <button id="btn-bulk-select-all" type="button" class="text-emerald-400 font-semibold">Select All</button>
+              <span class="text-slate-600">|</span>
+              <button id="btn-bulk-clear-all" type="button" class="text-slate-400 font-semibold">Deselect</button>
+            </div>
+          </div>
+
+          <button id="btn-send-bulk-all" type="button"
+            class="w-full py-3.5 px-4 rounded-xl text-sm font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 disabled:opacity-40 flex items-center justify-center gap-2 shadow-glow transition">
+            <span id="bulk-send-spinner" class="hidden spinner w-4 h-4"></span>
+            <span>1-Click Send All (Gmail + Auto-WhatsApp)</span>
+          </button>
+
+          <div id="bulk-result-banner" class="hidden rounded-xl bg-emerald-500/15 border border-emerald-500/35 p-3 text-xs text-emerald-100 leading-relaxed"></div>
+        </div>
+
+        <!-- Fast WhatsApp Sequential Queue Fallback -->
+        <div class="glass-card rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-green-400">Fast WhatsApp Bulk Queue</h3>
+              <p class="text-[11px] text-slate-400 mt-0.5">No WhatsApp API key? Tap sequentially to send pre-typed messages rapidly.</p>
+            </div>
+            <button id="btn-copy-wa-broadcast" type="button"
+              class="shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 border border-white/10">
+              Copy List
+            </button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="btn-wa-queue-next" type="button"
+              class="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-green-600 hover:bg-green-500 text-white transition">
+              Send Next in WhatsApp (<span id="wa-queue-progress">0/0</span>)
+            </button>
+            <button id="btn-wa-queue-reset" type="button"
+              class="px-3 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 border border-white/10">
+              Reset
+            </button>
+          </div>
+        </div>
+
+        <!-- Selectable Due Members List -->
+        <div id="bulk-members-list" class="space-y-2"></div>
+      </section>
+
+      <!-- TAB 4: SETTINGS (TIMINGS, FEES, APIs) -->
+      <section id="otab-settings" class="hidden space-y-4 fade-in">
+        <div>
+          <h2 class="text-base font-bold text-white">Gym Settings &amp; Integrations</h2>
+          <p class="text-xs text-slate-400">Edit weekly timings, fees, SMS OTP &amp; WhatsApp API directly from your phone.</p>
+        </div>
+
+        <form id="form-owner-mobile-settings" class="space-y-4">
+          <!-- Weekly Schedule -->
+          <div class="glass-card rounded-2xl p-4 space-y-3">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-400">Weekly Morning &amp; Evening Schedule</h3>
+            <div class="grid grid-cols-1 gap-3">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Morning Timing</label>
+                <input id="oset-morning-time" type="text" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+              </div>
+              <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">Morning Open Days</label>
+                  <input id="oset-morning-days" type="text" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">Morning Closed Day</label>
+                  <select id="oset-morning-closed" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white">
+                    <option value="Monday">Monday</option>
+                    <option value="Tuesday">Tuesday</option>
+                    <option value="Wednesday">Wednesday</option>
+                    <option value="Thursday">Thursday</option>
+                    <option value="Friday">Friday</option>
+                    <option value="Saturday">Saturday</option>
+                    <option value="Sunday">Sunday</option>
+                    <option value="None">None</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Evening Timing</label>
+                <input id="oset-evening-time" type="text" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+              </div>
+              <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">Evening Open Days</label>
+                  <input id="oset-evening-days" type="text" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">Evening Closed Day</label>
+                  <select id="oset-evening-closed" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white">
+                    <option value="Sunday">Sunday</option>
+                    <option value="Monday">Monday</option>
+                    <option value="Tuesday">Tuesday</option>
+                    <option value="Wednesday">Wednesday</option>
+                    <option value="Thursday">Thursday</option>
+                    <option value="Friday">Friday</option>
+                    <option value="Saturday">Saturday</option>
+                    <option value="None">None</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Membership Fees -->
+          <div class="glass-card rounded-2xl p-4 space-y-3">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-400">Membership Fees (₹)</h3>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">1 Month (₹)</label>
+                <input id="oset-fee-1m" type="number" min="1" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">3 Months (₹)</label>
+                <input id="oset-fee-3m" type="number" min="1" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">6 Months (₹)</label>
+                <input id="oset-fee-6m" type="number" min="1" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">1 Year (₹)</label>
+                <input id="oset-fee-1y" type="number" min="1" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Reception Phone Number (Shown in Reminder Emails)</label>
+              <input id="oset-owner-phone" type="tel" placeholder="e.g. 9876543210" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+            </div>
+          </div>
+
+          <!-- Optional SMS OTP & WhatsApp API Webhooks -->
+          <div class="glass-card rounded-2xl p-4 space-y-3">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-sky-400">SMS OTP &amp; WhatsApp API (Optional)</h3>
+            <p class="text-[11px] text-slate-400">Email OTP &amp; Email Reminders work free automatically via Gmail. Add API keys below to also trigger SMS / WhatsApp automatically.</p>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">SMS OTP Webhook URL (e.g. Fast2SMS)</label>
+              <input id="oset-otp-url" type="url" placeholder="https://www.fast2sms.com/dev/bulkV2" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">SMS OTP API Key <span id="oset-otp-key-hint" class="text-emerald-400"></span></label>
+              <input id="oset-otp-key" type="password" placeholder="Leave blank to keep existing key" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Meta WhatsApp Phone Number ID (or Custom Webhook URL)</label>
+              <input id="oset-wa-phone-id" type="text" placeholder="Meta Phone Number ID (optional)" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white mb-2" />
+              <input id="oset-wa-url" type="url" placeholder="OR Custom WhatsApp Webhook URL" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">WhatsApp API Token <span id="oset-wa-token-hint" class="text-emerald-400"></span></label>
+              <input id="oset-wa-token" type="password" placeholder="Leave blank to keep existing token" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+            </div>
+          </div>
+
+          <button id="btn-save-owner-mobile-settings" type="submit"
+            class="w-full py-3.5 rounded-xl text-sm font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-glow transition">
+            Save All Settings
+          </button>
+        </form>
+
+        <button id="btn-owner-logout" type="button"
+          class="w-full py-3 rounded-xl text-xs font-bold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 transition">
+          Lock &amp; Sign Out of Owner Console
+        </button>
+      </section>
+    </div>
+  </main>
+
+  <!-- Bottom Tab Navigation -->
+  <nav id="owner-bottom-nav" class="hidden fixed bottom-0 inset-x-0 z-40 glass-bottom-nav px-3 py-2">
+    <div class="max-w-lg mx-auto grid grid-cols-4 gap-1">
+      <button type="button" data-otab="dashboard"
+        class="onav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-emerald-400 bg-emerald-500/10">
+        <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0h6" />
+        </svg>
+        <span>Dashboard</span>
+      </button>
+      <button type="button" data-otab="members"
+        class="onav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-slate-400">
+        <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span>Members</span>
+      </button>
+      <button type="button" data-otab="reminders"
+        class="onav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-slate-400">
+        <span id="nav-rem-badge" class="hidden absolute top-1 right-4 px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-rose-500 text-white">0</span>
+        <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+        </svg>
+        <span>Reminders</span>
+      </button>
+      <button type="button" data-otab="settings"
+        class="onav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-slate-400">
+        <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span>Settings</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- 1. OWNER-ONLY RENEW MEMBERSHIP MODAL -->
+  <div id="modal-owner-renew" class="modal-overlay hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm items-end sm:items-center justify-center p-4">
+    <div class="glass-card rounded-3xl w-full max-w-md p-5 space-y-4 fade-in">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">Renew Membership</h3>
+          <p id="renew-member-label" class="text-xs text-emerald-400 mt-0.5"></p>
+        </div>
+        <button type="button" data-close-modal="modal-owner-renew" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+      <form id="form-owner-renew" class="space-y-3.5">
+        <input id="renew-member-id" type="hidden" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Plan *</label>
+            <select id="renew-plan" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white">
+              <option value="1 Month">1 Month (30d)</option>
+              <option value="3 Months">3 Months (90d)</option>
+              <option value="6 Months">6 Months (180d)</option>
+              <option value="1 Year">1 Year (365d)</option>
+              <option value="Custom">Custom Days</option>
+            </select>
+          </div>
+          <div id="renew-custom-days-wrap" class="hidden">
+            <label class="block text-xs text-slate-300 mb-1">Custom Days *</label>
+            <input id="renew-custom-days" type="number" min="1" value="30" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Amount (₹) *</label>
+            <input id="renew-amount" type="number" min="1" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Payment Mode *</label>
+            <select id="renew-method" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white">
+              <option value="UPI">UPI</option>
+              <option value="Cash">Cash</option>
+              <option value="Card">Card</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Notes (Optional)</label>
+          <input id="renew-notes" type="text" placeholder="e.g. Renewed via GPay" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+        </div>
+        <p id="renew-preview-text" class="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2"></p>
+        <div class="flex gap-2 pt-1">
+          <button type="button" data-close-modal="modal-owner-renew" class="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300">Cancel</button>
+          <button id="btn-submit-renew" type="submit" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950">Confirm Renewal</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. ADD NEW MEMBER MODAL -->
+  <div id="modal-owner-add" class="modal-overlay hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm items-end sm:items-center justify-center p-4">
+    <div class="glass-card rounded-3xl w-full max-w-md p-5 space-y-4 max-h-[90vh] overflow-y-auto fade-in">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">Add Active Member</h3>
+        <button type="button" data-close-modal="modal-owner-add" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+      <form id="form-owner-add-member" class="space-y-3">
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Full Name *</label>
+          <input id="oadd-name" type="text" required placeholder="e.g. Rahul Sharma" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Unique Member ID (Optional — Auto-generated if blank)</label>
+          <input id="oadd-unique-id" type="text" placeholder="e.g. UG-RAHUL" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs font-mono uppercase text-white" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">10-Digit Phone *</label>
+            <input id="oadd-phone" type="tel" required placeholder="9876543210" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Email Address *</label>
+            <input id="oadd-email" type="email" required placeholder="member@email.com" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Member Login Password *</label>
+          <input id="oadd-password" type="password" required minlength="4" placeholder="Set initial password (min 4 chars)" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Plan *</label>
+            <select id="oadd-plan" class="w-full px-2.5 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white">
+              <option value="1 Month">1 Month</option>
+              <option value="3 Months">3 Months</option>
+              <option value="6 Months">6 Months</option>
+              <option value="1 Year">1 Year</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Fee (₹)</label>
+            <input id="oadd-amount" type="number" min="0" class="w-full px-2.5 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Mode</label>
+            <select id="oadd-method" class="w-full px-2.5 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white">
+              <option value="Cash">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="Card">Card</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button type="button" data-close-modal="modal-owner-add" class="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300">Cancel</button>
+          <button id="btn-submit-oadd" type="submit" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950">Add Member</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. DELETE MEMBER MODAL (WITH OWNER PIN VERIFICATION) -->
+  <div id="modal-owner-delete" class="modal-overlay hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm items-end sm:items-center justify-center p-4">
+    <div class="glass-card rounded-3xl w-full max-w-md p-5 space-y-4 border-rose-500/40 fade-in">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-rose-300">Permanently Delete Member</h3>
+        <button type="button" data-close-modal="modal-owner-delete" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+      <p id="delete-member-warning" class="text-xs text-slate-200 leading-relaxed bg-rose-500/10 border border-rose-500/30 rounded-xl p-3"></p>
+      <form id="form-owner-delete" class="space-y-3">
+        <input id="delete-member-id" type="hidden" />
+        <div>
+          <label class="block text-xs font-semibold text-rose-300 mb-1">Confirm with Owner PIN *</label>
+          <input id="delete-owner-pin" type="password" required autocomplete="off" placeholder="Re-enter Gagan's Owner PIN"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-rose-500/40 text-sm text-white focus:outline-none focus:border-rose-400" />
+        </div>
+        <div class="flex gap-2 pt-1">
+          <button type="button" data-close-modal="modal-owner-delete" class="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300">Cancel</button>
+          <button id="btn-submit-delete" type="submit" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white">Delete Permanently</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="owner-toast-container" class="pointer-events-none fixed bottom-20 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-sm flex flex-col gap-2"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

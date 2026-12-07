@@ -4,28 +4,49 @@
 
 @layer base {
   html, body {
-    @apply bg-slate-950 text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200;
+    background-color: #090D16;
+    color: #f1f5f9;
+    @apply antialiased selection:bg-emerald-500/30 selection:text-emerald-200;
   }
 }
 
-/* Custom sleek dark scrollbar */
+/* Custom sleek obsidian scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: #090D16;
 }
 ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: rgba(148, 163, 184, 0.25);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: rgba(148, 163, 184, 0.4);
+}
+
+/* Ultra-premium glass surfaces */
+.glass-card {
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.glass-panel {
+  background: rgba(13, 19, 34, 0.86);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .nav-item.active {
-  @apply bg-emerald-500/15 text-emerald-300 border-emerald-500/40 shadow-sm;
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.18) 0%, rgba(16, 185, 129, 0.05) 100%);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.38);
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.1);
 }
 
 .spinner {
@@ -41,14 +62,25 @@
   }
 }
 
+.skeleton {
+  background: linear-gradient(90deg, rgba(30, 41, 59, 0.55) 25%, rgba(51, 65, 85, 0.65) 50%, rgba(30, 41, 59, 0.55) 75%);
+  background-size: 200% 100%;
+  animation: ug-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes ug-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
 .fade-in {
-  animation: ug-fade-in 0.18s ease-out;
+  animation: ug-fade-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes ug-fade-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;

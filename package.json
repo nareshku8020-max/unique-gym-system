@@ -1,13 +1,13 @@
 {
   "name": "unique-gym-management-system",
-  "version": "1.0.0",
-  "description": "Unique Gym Management System (Owner: Gagan) — Windows Desktop App (Electron) + Member Mobile PWA",
+  "version": "2.0.0",
+  "description": "Unique Gym Management System (Owner: Gagan) — Windows Desktop App (Electron) + Member Mobile PWA + Owner Mobile PWA",
   "main": "main.js",
   "author": "Gagan - Unique Gym",
   "license": "ISC",
   "scripts": {
     "start": "electron .",
-    "build:css": "tailwindcss -i ./src/input.css -o ./renderer/css/tailwind.css --minify && tailwindcss -i ./src/member-input.css -o ./member-app/css/tailwind.css --minify",
+    "build:css": "tailwindcss -i ./src/input.css -o ./renderer/css/tailwind.css --minify && tailwindcss -i ./src/member-input.css -o ./member-app/css/tailwind.css --minify && tailwindcss -i ./src/owner-input.css -o ./owner-app/css/tailwind.css --minify",
     "build": "electron-builder --win nsis",
     "pack": "electron-builder --dir"
   },
@@ -29,6 +29,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "version.json",
       "renderer/**/*",
       "assets/**/*",
       "package.json"

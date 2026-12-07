@@ -1,31 +1,38 @@
 import { api } from './api.js';
-import { APP_CONFIG, getSavedApiUrl } from './config.js';
+import { APP_CONFIG, getSavedApiUrl, getSavedMemberAppUrl } from './config.js';
 import {
   applyWhatsAppTemplate,
+  checkAddMemberUniqueIdLive,
   closeModal,
   handleAddMemberSubmit,
+  handleDeleteMemberSubmit,
   handleOwnerEditAttendanceSubmit,
   handleOwnerEditMemberSubmit,
+  handleRenewMemberSubmit,
   handleSaveDbSettings,
   handleSendWhatsAppModal,
   handleTestDbConnection,
   openAddMemberModal,
   openDbSetupModal,
+  openDeleteMemberModal,
   openOwnerEditAttendanceModal,
   openOwnerEditMemberModal,
+  openRenewMemberModal,
   openWhatsAppModal,
   recalcOwnerEditMemberExpiry,
   setSyncCallback,
+  suggestNextLocalUniqueId,
   updateAddMemberExpiry,
   updateDbResolvedPreview,
+  updateRenewModalPreview,
 } from './modals.js';
-import { findMemberById, state } from './state.js';
+import { findMemberById, hydrateDashboardCache, saveDashboardCache, state } from './state.js';
 import {
-  addDaysToISO,
   buildWhatsAppTemplate,
   calculateExpiryDate,
+  compareVersions,
+  debounce,
   getCurrentTime12h,
-  getEffectiveStatus,
   getPlanFee,
   getTodayISO,
   normalizePlanName,
@@ -34,8 +41,10 @@ import {
 } from './utils.js';
 import {
   buildPrintablePosterHtml,
+  getDueReminderMembers,
   renderAllViews,
   renderAttendance,
+  renderBulkReminders,
   renderHeaderAndBadges,
   renderMembers,
   renderPayments,
@@ -60,6 +69,8 @@ function startLiveClock() {
   };
   update();
   setInterval(update, 1000);
+  // Refresh live IST Open/Closed indicator every minute
+  setInterval(renderHeaderAndBadges, 60000);
 }
 
 function setLoadingOverlay(visible, label = 'Syncing with Google Sheets...') {
@@ -70,6 +81,29 @@ function setLoadingOverlay(visible, label = 'Syncing with Google Sheets...') {
     overlay.classList.toggle('flex', visible);
   }
   if (text && label) text.textContent = label;
+}
+
+async function checkForDesktopUpdates() {
+  try {
+    let localVer = APP_CONFIG.APP_VERSION;
+    if (window.uniqueGymAPI && typeof window.uniqueGymAPI.getAppVersion === 'function') {
+      const res = await window.uniqueGymAPI.getAppVersion();
+      if (res?.ok && res.version) localVer = res.version;
+    }
+
+    const resp = await fetch(`${APP_CONFIG.VERSION_CHECK_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!resp.ok) return;
+    const remote = await resp.json();
+    if (remote?.version && compareVersions(remote.version, localVer) > 0) {
+      const banner = document.getElementById('desktop-update-banner');
+      const label = document.getElementById('desktop-update-label');
+      if (label) label.textContent = `Update Available (v${remote.version})`;
+      banner?.classList.remove('hidden');
+      banner?.classList.add('inline-flex');
+    }
+  } catch {
+    // offline or blocked - stay silent
+  }
 }
 
 export async function syncAllData({ silent = false } = {}) {
@@ -84,17 +118,21 @@ export async function syncAllData({ silent = false } = {}) {
   state.isLoading = true;
   state.dbStatus = 'syncing';
   renderHeaderAndBadges();
-  setLoadingOverlay(true, 'Syncing data with Google Sheets...');
+  if (!silent || state.members.length === 0) {
+    setLoadingOverlay(true, 'Syncing data with Google Sheets...');
+  }
 
   try {
     const data = await api.getAll(apiUrl);
     state.members = data.members;
     state.payments = data.payments;
     state.attendance = data.attendance;
+    state.reminderLogs = data.reminderLogs || [];
     state.settings = data.settings;
     state.dbStatus = 'connected';
-    state.dbStatusMessage = 'Connected to Google Sheets';
+    state.dbStatusMessage = 'Connected';
     state.lastSyncedAt = new Date();
+    saveDashboardCache();
     renderAllViews();
     if (!silent) {
       showToast('Synced latest data from Google Sheets.', 'success');
@@ -128,6 +166,8 @@ function switchView(viewName) {
 
   if (viewName === 'qr') {
     renderQrPreviewState();
+  } else if (viewName === 'reminders') {
+    renderBulkReminders();
   }
 }
 
@@ -136,70 +176,24 @@ async function handleApproveMember(memberId) {
   if (!member) return;
 
   const plan = normalizePlanName(member.plan);
-  const joinDate = member.joinDate || getTodayISO();
-  const expiryDate = member.expiryDate || calculateExpiryDate(joinDate, plan);
+  const joinDate = getTodayISO();
+  const expiryDate = calculateExpiryDate(joinDate, plan);
+  const fee = getPlanFee(plan, state.settings);
 
-  setLoadingOverlay(true, `Activating ${member.name}...`);
+  setLoadingOverlay(true, `Activating ${member.name} & logging ₹${fee} payment...`);
   try {
-    await api.updateMemberStatus({
-      memberId: member.memberId,
-      status: 'Active',
+    await api.approveMember({
+      memberId: member.uniqueId || member.memberId,
+      plan,
+      joinDate,
       expiryDate,
+      amount: fee,
+      method: 'Cash',
     });
-    showToast(`${member.name} approved & activated!`, 'success');
+    showToast(`${member.name} approved, activated & ₹${fee} fee logged!`, 'success');
     await syncAllData({ silent: true });
   } catch (err) {
     showToast(err.message || 'Failed to approve member.', 'error');
-  } finally {
-    setLoadingOverlay(false);
-  }
-}
-
-async function handleQuickRenew(memberId, plan) {
-  const member = findMemberById(memberId);
-  if (!member) return;
-
-  const normalizedPlan = normalizePlanName(plan);
-  const daysToAdd = APP_CONFIG.PLANS[normalizedPlan].days;
-  const today = getTodayISO();
-  // Extend from current expiry if still in future, otherwise from today
-  const baseDate = member.expiryDate && member.expiryDate > today ? member.expiryDate : today;
-  const nextExpiry = addDaysToISO(baseDate, daysToAdd);
-
-  setLoadingOverlay(true, `Renewing ${member.name} (${normalizedPlan})...`);
-  try {
-    await api.updateMemberStatus({
-      memberId: member.memberId,
-      status: 'Active',
-      expiryDate: nextExpiry,
-    });
-    showToast(`${member.name} renewed (${normalizedPlan}) until ${nextExpiry}!`, 'success');
-    await syncAllData({ silent: true });
-  } catch (err) {
-    showToast(err.message || 'Quick renewal failed.', 'error');
-  } finally {
-    setLoadingOverlay(false);
-  }
-}
-
-async function handleToggleMemberStatus(memberId) {
-  const member = findMemberById(memberId);
-  if (!member) return;
-
-  const current = getEffectiveStatus(member);
-  const nextStatus = current === 'Inactive' ? 'Active' : 'Inactive';
-
-  setLoadingOverlay(true, `Updating ${member.name} to ${nextStatus}...`);
-  try {
-    await api.updateMemberStatus({
-      memberId: member.memberId,
-      status: nextStatus,
-      expiryDate: member.expiryDate || calculateExpiryDate(member.joinDate || getTodayISO(), member.plan),
-    });
-    showToast(`${member.name} marked as ${nextStatus}.`, 'success');
-    await syncAllData({ silent: true });
-  } catch (err) {
-    showToast(err.message || 'Failed to update status.', 'error');
   } finally {
     setLoadingOverlay(false);
   }
@@ -209,11 +203,10 @@ async function handleQuickCheckIn(memberId) {
   const member = findMemberById(memberId);
   if (!member) return;
 
+  const uid = member.uniqueId || member.memberId;
   const today = getTodayISO();
   const duplicate = state.attendance.some(
-    (a) =>
-      a.date === today &&
-      String(a.memberId || '').trim().toUpperCase() === String(member.memberId).trim().toUpperCase()
+    (a) => a.date === today && String(a.memberId || '').trim().toUpperCase() === String(uid).trim().toUpperCase()
   );
 
   if (duplicate) {
@@ -224,12 +217,7 @@ async function handleQuickCheckIn(memberId) {
   const checkInTime = getCurrentTime12h();
   setLoadingOverlay(true, `Checking in ${member.name}...`);
   try {
-    await api.markAttendance({
-      memberId: member.memberId,
-      memberName: member.name,
-      date: today,
-      checkInTime,
-    });
+    await api.markAttendance({ memberId: uid, memberName: member.name, date: today, checkInTime });
     showToast(`${member.name} checked in at ${checkInTime}!`, 'success');
     await syncAllData({ silent: true });
   } catch (err) {
@@ -248,12 +236,8 @@ async function handleLogPaymentSubmit(e) {
   const paymentDate = document.getElementById('pay-date')?.value || getTodayISO();
   const notes = document.getElementById('pay-notes')?.value.trim() || '';
 
-  if (!memberId) {
-    showToast('Please select a member.', 'warning');
-    return;
-  }
-  if (!Number.isFinite(amount) || amount <= 0) {
-    showToast('Please enter a valid payment amount.', 'warning');
+  if (!memberId || !Number.isFinite(amount) || amount <= 0) {
+    showToast('Select a member and enter a valid amount.', 'warning');
     return;
   }
 
@@ -267,12 +251,13 @@ async function handleLogPaymentSubmit(e) {
   setLoadingOverlay(true, `Logging ₹${amount} payment for ${member.name}...`);
   try {
     await api.addPayment({
-      memberId: member.memberId,
+      memberId: member.uniqueId || member.memberId,
       memberName: member.name,
       amount,
       paymentDate,
       method,
       notes,
+      plan: member.plan,
     });
     document.getElementById('pay-notes').value = '';
     showToast(`Payment of ₹${amount} logged for ${member.name}!`, 'success');
@@ -285,6 +270,92 @@ async function handleLogPaymentSubmit(e) {
   }
 }
 
+/* ==================== BULK FEE REMINDERS ==================== */
+
+async function handleDeskSendBulkReminders() {
+  const due = getDueReminderMembers();
+  const selectedIds = due
+    .map((m) => String(m.uniqueId || m.memberId))
+    .filter((id) => state.bulkSelectedIds.has(id.toUpperCase()));
+
+  if (selectedIds.length === 0) {
+    showToast('Select at least one member first.', 'warning');
+    return;
+  }
+
+  const pinInput = document.getElementById('desk-bulk-pin');
+  const ownerPin = pinInput?.value.trim();
+  if (!ownerPin) {
+    showToast('Enter Owner PIN to send batch reminders.', 'warning');
+    pinInput?.focus();
+    return;
+  }
+
+  const btn = document.getElementById('btn-desk-send-bulk');
+  const resultBox = document.getElementById('desk-bulk-result');
+  if (btn) btn.disabled = true;
+  setLoadingOverlay(true, `Sending batch reminders to ${selectedIds.length} members...`);
+
+  try {
+    const res = await api.sendBulkReminders({ ownerPin, memberIds: selectedIds });
+    if (pinInput) pinInput.value = '';
+    const summary = `Batch completed! Emails sent: ${res.emailSent} · Auto-WhatsApp API sent: ${res.whatsappSent} (out of ${res.totalSelected} selected).`;
+    if (resultBox) {
+      resultBox.textContent = summary;
+      resultBox.classList.remove('hidden');
+    }
+    showToast(summary, 'success');
+    await syncAllData({ silent: true });
+  } catch (err) {
+    showToast(err.message || 'Bulk reminder failed.', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+    setLoadingOverlay(false);
+  }
+}
+
+async function handleDeskWaQueueNext() {
+  const selected = getDueReminderMembers().filter((m) =>
+    state.bulkSelectedIds.has(String(m.uniqueId || m.memberId).toUpperCase())
+  );
+  if (selected.length === 0) {
+    showToast('No members selected for WhatsApp queue.', 'warning');
+    return;
+  }
+  if (state.waQueueIndex >= selected.length) {
+    showToast('All selected WhatsApp reminders sent! Click Reset to start again.', 'success');
+    return;
+  }
+
+  const member = selected[state.waQueueIndex];
+  state.waQueueIndex++;
+  renderBulkReminders();
+
+  const msg = buildWhatsAppTemplate('feeReminder', member, state.settings);
+  await openWhatsAppLink(member.phone, msg);
+}
+
+async function handleDeskCopyWaBroadcast() {
+  const selected = getDueReminderMembers().filter((m) =>
+    state.bulkSelectedIds.has(String(m.uniqueId || m.memberId).toUpperCase())
+  );
+  if (selected.length === 0) {
+    showToast('Select at least one member.', 'warning');
+    return;
+  }
+  const text = selected
+    .map((m) => `${m.name} (${m.phone}):\n${buildWhatsAppTemplate('feeReminder', m, state.settings)}`)
+    .join('\n\n---\n\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(`Copied ${selected.length} personalized WhatsApp messages!`, 'success');
+  } catch {
+    showToast('Could not copy to clipboard.', 'error');
+  }
+}
+
+/* ==================== OWNER CONTROLS ==================== */
+
 function setOwnerControlsLocked(locked) {
   const container = document.getElementById('owner-settings-fields');
   const lockBanner = document.getElementById('owner-lock-status');
@@ -293,63 +364,67 @@ function setOwnerControlsLocked(locked) {
   if (!container) return;
 
   container.dataset.unlocked = locked ? 'false' : 'true';
-  container.querySelectorAll('input[data-owner-field]').forEach((inp) => {
+  container.querySelectorAll('[data-owner-field]').forEach((inp) => {
     inp.disabled = locked;
   });
   if (saveBtn) saveBtn.disabled = locked;
   if (lockBanner) {
     lockBanner.textContent = locked
-      ? 'Locked — Enter Owner PIN and click Unlock to edit fees & timings.'
+      ? 'Locked — Enter Owner PIN and click Unlock to edit fees, weekly schedule, and OTP/WhatsApp APIs.'
       : 'Unlocked — Edit values below and click Save Settings to verify PIN on server.';
     lockBanner.className = locked
-      ? 'text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2'
-      : 'text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3 py-2';
+      ? 'text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3.5 py-2.5'
+      : 'text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3.5 py-2.5';
   }
-  if (toggleBtn) {
-    toggleBtn.textContent = locked ? 'Unlock Fields' : 'Lock Fields';
-  }
+  if (toggleBtn) toggleBtn.textContent = locked ? 'Unlock Fields' : 'Lock Fields';
 }
 
 async function handleOwnerSettingsSubmit(e) {
   e.preventDefault();
   const pinInput = document.getElementById('owner-pin-input');
   const ownerPin = pinInput?.value.trim();
-  const oneMonthFee = Number(document.getElementById('owner-input-1m')?.value);
-  const threeMonthFee = Number(document.getElementById('owner-input-3m')?.value);
-  const morningTiming = document.getElementById('owner-input-morning')?.value.trim();
-  const eveningTiming = document.getElementById('owner-input-evening')?.value.trim();
 
   if (!ownerPin) {
     showToast('Please enter the Owner PIN.', 'warning');
     pinInput?.focus();
     return;
   }
-  if (!Number.isFinite(oneMonthFee) || oneMonthFee <= 0 || !Number.isFinite(threeMonthFee) || threeMonthFee <= 0) {
-    showToast('Please enter valid positive numbers for 1 Month and 3 Months fees.', 'warning');
-    return;
-  }
-  if (!morningTiming || !eveningTiming) {
-    showToast('Morning and Evening timings cannot be empty.', 'warning');
-    return;
-  }
+
+  const otpKeyVal = document.getElementById('owner-input-otp-key')?.value.trim();
+  const waTokenVal = document.getElementById('owner-input-wa-token')?.value.trim();
+
+  const settingsPayload = {
+    OneMonthFee: Number(document.getElementById('owner-input-1m')?.value),
+    ThreeMonthFee: Number(document.getElementById('owner-input-3m')?.value),
+    SixMonthFee: Number(document.getElementById('owner-input-6m')?.value),
+    OneYearFee: Number(document.getElementById('owner-input-1y')?.value),
+    MorningTiming: document.getElementById('owner-input-morning')?.value.trim(),
+    MorningDays: document.getElementById('owner-input-morning-days')?.value.trim(),
+    MorningClosedDay: document.getElementById('owner-input-morning-closed')?.value,
+    EveningTiming: document.getElementById('owner-input-evening')?.value.trim(),
+    EveningDays: document.getElementById('owner-input-evening-days')?.value.trim(),
+    EveningClosedDay: document.getElementById('owner-input-evening-closed')?.value,
+    OwnerPhone: document.getElementById('owner-input-phone')?.value.trim(),
+    OtpWebhookUrl: document.getElementById('owner-input-otp-url')?.value.trim(),
+    OtpApiKey: otpKeyVal ? otpKeyVal : '__KEEP__',
+    WhatsAppPhoneNumberId: document.getElementById('owner-input-wa-phone-id')?.value.trim(),
+    WhatsAppWebhookUrl: document.getElementById('owner-input-wa-url')?.value.trim(),
+    WhatsAppApiToken: waTokenVal ? waTokenVal : '__KEEP__',
+  };
 
   const saveBtn = document.getElementById('btn-save-owner-settings');
   if (saveBtn) saveBtn.disabled = true;
-  setLoadingOverlay(true, 'Verifying Owner PIN & updating settings...');
+  setLoadingOverlay(true, 'Verifying Owner PIN & saving settings...');
 
   try {
-    await api.updateSettings({
-      ownerPin,
-      settings: {
-        OneMonthFee: oneMonthFee,
-        ThreeMonthFee: threeMonthFee,
-        MorningTiming: morningTiming,
-        EveningTiming: eveningTiming,
-      },
-    });
+    await api.updateSettings({ ownerPin, settings: settingsPayload });
     pinInput.value = '';
+    const k1 = document.getElementById('owner-input-otp-key');
+    const k2 = document.getElementById('owner-input-wa-token');
+    if (k1) k1.value = '';
+    if (k2) k2.value = '';
     setOwnerControlsLocked(true);
-    showToast('Gym fees & timings updated successfully!', 'success');
+    showToast('Gym settings, weekly schedule & API webhooks updated!', 'success');
     await syncAllData({ silent: true });
   } catch (err) {
     showToast(err.message || 'Invalid Owner PIN.', 'error');
@@ -367,7 +442,7 @@ function handleDownloadQrPng() {
   }
   const a = document.createElement('a');
   a.href = state.qrDataUrl;
-  a.download = 'unique-gym-member-app-qr.png';
+  a.download = state.qrMode === 'owner' ? 'unique-gym-owner-app-qr.png' : 'unique-gym-member-app-qr.png';
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -383,9 +458,7 @@ async function handlePrintPoster() {
   try {
     if (window.uniqueGymAPI && typeof window.uniqueGymAPI.printPoster === 'function') {
       const res = await window.uniqueGymAPI.printPoster(html);
-      if (!res?.ok && res?.error && !/cancel/i.test(res.error)) {
-        showToast(res.error, 'error');
-      }
+      if (!res?.ok && res?.error && !/cancel/i.test(res.error)) showToast(res.error, 'error');
       return;
     }
     const w = window.open('', '_blank');
@@ -402,9 +475,7 @@ async function handlePrintPoster() {
 function bindEvents() {
   // Navigation
   document.querySelectorAll('[data-nav-view]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      switchView(btn.getAttribute('data-nav-view'));
-    });
+    btn.addEventListener('click', () => switchView(btn.getAttribute('data-nav-view')));
   });
 
   // Top Header buttons
@@ -412,8 +483,14 @@ function bindEvents() {
   document.getElementById('btn-open-settings')?.addEventListener('click', openDbSetupModal);
   document.getElementById('btn-open-add-member')?.addEventListener('click', openAddMemberModal);
   document.getElementById('btn-dash-view-pending')?.addEventListener('click', () => switchView('pending'));
+  document.getElementById('btn-dash-open-bulk')?.addEventListener('click', () => switchView('reminders'));
+  document.getElementById('desktop-update-banner')?.addEventListener('click', () => {
+    const url = APP_CONFIG.GITHUB_PAGES_BASE;
+    if (window.uniqueGymAPI?.openExternal) window.uniqueGymAPI.openExternal(url);
+    else window.open(url, '_blank');
+  });
 
-  // Close modal buttons & backdrop click
+  // Modals close
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(btn.getAttribute('data-close-modal')));
   });
@@ -431,25 +508,36 @@ function bindEvents() {
   // Add Member Modal
   document.getElementById('add-member-plan')?.addEventListener('change', updateAddMemberExpiry);
   document.getElementById('add-member-join')?.addEventListener('change', updateAddMemberExpiry);
+  document.getElementById('add-member-unique-id')?.addEventListener('input', checkAddMemberUniqueIdLive);
+  document.getElementById('btn-add-suggest-id')?.addEventListener('click', () => {
+    const inp = document.getElementById('add-member-unique-id');
+    if (inp) {
+      inp.value = suggestNextLocalUniqueId();
+      checkAddMemberUniqueIdLive();
+    }
+  });
   document.getElementById('form-add-member')?.addEventListener('submit', handleAddMemberSubmit);
 
-  // WhatsApp Modal
+  // Renew & Delete Member Modals
+  document.getElementById('orm-plan')?.addEventListener('change', updateRenewModalPreview);
+  document.getElementById('orm-custom-days')?.addEventListener('input', updateRenewModalPreview);
+  document.getElementById('form-owner-renew')?.addEventListener('submit', handleRenewMemberSubmit);
+  document.getElementById('form-owner-delete-member')?.addEventListener('submit', handleDeleteMemberSubmit);
+
+  // WhatsApp & Owner Edit Modals
   document.querySelectorAll('[data-wa-template]').forEach((btn) => {
     btn.addEventListener('click', () => applyWhatsAppTemplate(btn.getAttribute('data-wa-template')));
   });
   document.getElementById('form-whatsapp')?.addEventListener('submit', handleSendWhatsAppModal);
-
-  // Owner Edit Member Modal
   document.getElementById('btn-oem-recalc')?.addEventListener('click', recalcOwnerEditMemberExpiry);
   document.getElementById('form-owner-edit-member')?.addEventListener('submit', handleOwnerEditMemberSubmit);
-
-  // Owner Edit Attendance Modal
   document.getElementById('form-owner-edit-attendance')?.addEventListener('submit', handleOwnerEditAttendanceSubmit);
 
-  // Members filters
+  // Debounced Search (150ms)
+  const debouncedRenderMembers = debounce(renderMembers, 150);
   document.getElementById('members-search')?.addEventListener('input', (e) => {
     state.filters.memberSearch = e.target.value;
-    renderMembers();
+    debouncedRenderMembers();
   });
   document.getElementById('members-status-filter')?.addEventListener('change', (e) => {
     state.filters.memberStatus = e.target.value;
@@ -460,16 +548,44 @@ function bindEvents() {
     renderMembers();
   });
 
-  // Payments form & search
+  // Bulk Reminders Controls
+  document.getElementById('btn-desk-bulk-all')?.addEventListener('click', () => {
+    getDueReminderMembers().forEach((m) => state.bulkSelectedIds.add(String(m.uniqueId || m.memberId).toUpperCase()));
+    state.waQueueIndex = 0;
+    renderBulkReminders();
+  });
+  document.getElementById('btn-desk-bulk-none')?.addEventListener('click', () => {
+    state.bulkSelectedIds.clear();
+    state.waQueueIndex = 0;
+    renderBulkReminders();
+  });
+  document.getElementById('btn-desk-send-bulk')?.addEventListener('click', handleDeskSendBulkReminders);
+  document.getElementById('btn-desk-wa-next')?.addEventListener('click', handleDeskWaQueueNext);
+  document.getElementById('btn-desk-wa-reset')?.addEventListener('click', () => {
+    state.waQueueIndex = 0;
+    renderBulkReminders();
+    showToast('WhatsApp sequential queue reset.', 'info');
+  });
+  document.getElementById('btn-desk-wa-copy')?.addEventListener('click', handleDeskCopyWaBroadcast);
+
+  document.addEventListener('change', (e) => {
+    const cb = e.target.closest('[data-desk-bulk-check]');
+    if (!cb) return;
+    const id = String(cb.getAttribute('data-desk-bulk-check') || '').toUpperCase();
+    if (cb.checked) state.bulkSelectedIds.add(id);
+    else state.bulkSelectedIds.delete(id);
+    state.waQueueIndex = 0;
+    renderBulkReminders();
+  });
+
+  // Payments form & debounced search
   const payDateEl = document.getElementById('pay-date');
   if (payDateEl) payDateEl.value = getTodayISO();
 
   document.getElementById('pay-member-select')?.addEventListener('change', (e) => {
     const member = findMemberById(e.target.value);
     const amountInput = document.getElementById('pay-amount');
-    if (member && amountInput) {
-      amountInput.value = String(getPlanFee(member.plan, state.settings));
-    }
+    if (member && amountInput) amountInput.value = String(getPlanFee(member.plan, state.settings));
   });
   document.getElementById('btn-pay-preset-1m')?.addEventListener('click', () => {
     const amountInput = document.getElementById('pay-amount');
@@ -480,18 +596,19 @@ function bindEvents() {
     if (amountInput) amountInput.value = String(state.settings.ThreeMonthFee);
   });
   document.getElementById('form-log-payment')?.addEventListener('submit', handleLogPaymentSubmit);
+  const debouncedRenderPayments = debounce(renderPayments, 150);
   document.getElementById('payments-search')?.addEventListener('input', (e) => {
     state.filters.paymentSearch = e.target.value;
-    renderPayments();
+    debouncedRenderPayments();
   });
 
   // Attendance controls
   const attDateInput = document.getElementById('attendance-date-filter');
   if (attDateInput) attDateInput.value = state.filters.attendanceDate;
-
+  const debouncedRenderAttendance = debounce(renderAttendance, 150);
   document.getElementById('attendance-checkin-search')?.addEventListener('input', (e) => {
     state.filters.attendanceCheckInSearch = e.target.value;
-    renderAttendance();
+    debouncedRenderAttendance();
   });
   attDateInput?.addEventListener('change', (e) => {
     state.filters.attendanceDate = e.target.value;
@@ -508,24 +625,27 @@ function bindEvents() {
     renderAttendance();
   });
 
-  // QR Code tab
-  document.getElementById('btn-generate-qr')?.addEventListener('click', renderQrPreviewState);
-  document.getElementById('qr-member-app-url')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      renderQrPreviewState();
-    }
+  // QR Code tab (Member App QR & Owner App QR switcher)
+  document.getElementById('btn-qr-mode-member')?.addEventListener('click', () => {
+    state.qrMode = 'member';
+    const inp = document.getElementById('qr-member-app-url');
+    if (inp) inp.value = getSavedMemberAppUrl();
+    renderQrPreviewState();
   });
+  document.getElementById('btn-qr-mode-owner')?.addEventListener('click', () => {
+    state.qrMode = 'owner';
+    const inp = document.getElementById('qr-member-app-url');
+    if (inp) inp.value = `${APP_CONFIG.GITHUB_PAGES_BASE}owner-app/`;
+    renderQrPreviewState();
+  });
+  document.getElementById('btn-generate-qr')?.addEventListener('click', renderQrPreviewState);
   document.getElementById('btn-download-qr')?.addEventListener('click', handleDownloadQrPng);
   document.getElementById('btn-print-poster')?.addEventListener('click', handlePrintPoster);
   document.getElementById('btn-copy-qr-link')?.addEventListener('click', async () => {
-    if (!state.qrTargetUrl) {
-      showToast('Generate a QR link first.', 'warning');
-      return;
-    }
+    if (!state.qrTargetUrl) return;
     try {
       await navigator.clipboard.writeText(state.qrTargetUrl);
-      showToast('Member App link copied to clipboard!', 'success');
+      showToast('App link copied to clipboard!', 'success');
     } catch {
       showToast('Could not copy link automatically.', 'warning');
     }
@@ -550,7 +670,7 @@ function bindEvents() {
   });
   document.getElementById('form-owner-settings')?.addEventListener('submit', handleOwnerSettingsSubmit);
 
-  // Global event delegation for dynamic table & list buttons
+  // Global event delegation
   document.addEventListener('click', async (e) => {
     const target = e.target.closest('[data-action]');
     if (!target || target.disabled) return;
@@ -565,25 +685,19 @@ function bindEvents() {
         break;
       case 'wa-welcome': {
         const m = findMemberById(memberId);
-        if (m) {
-          const msg = buildWhatsAppTemplate('welcome', m, state.settings);
-          await openWhatsAppLink(m.phone, msg);
-        }
+        if (m) await openWhatsAppLink(m.phone, buildWhatsAppTemplate('welcome', m, state.settings));
         break;
       }
       case 'wa-remind': {
         const m = findMemberById(memberId);
-        if (m) {
-          const msg = buildWhatsAppTemplate('feeReminder', m, state.settings);
-          await openWhatsAppLink(m.phone, msg);
-        }
+        if (m) await openWhatsAppLink(m.phone, buildWhatsAppTemplate('feeReminder', m, state.settings));
         break;
       }
-      case 'quick-renew':
-        await handleQuickRenew(memberId, target.getAttribute('data-plan'));
+      case 'open-owner-renew':
+        openRenewMemberModal(memberId);
         break;
-      case 'toggle-status':
-        await handleToggleMemberStatus(memberId);
+      case 'open-owner-delete-member':
+        openDeleteMemberModal(memberId);
         break;
       case 'open-wa-modal':
         openWhatsAppModal(memberId, 'feeReminder');
@@ -609,7 +723,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   bindEvents();
   setOwnerControlsLocked(true);
   switchView('dashboard');
+
+  // Instant stale-while-revalidate render from localStorage cache
+  const hydrated = hydrateDashboardCache();
+  if (hydrated) {
+    state.dbStatus = 'connected';
+    state.dbStatusMessage = 'Cached · Updating...';
+  }
   renderAllViews();
+
+  // Background check for updates from GitHub Pages version.json
+  checkForDesktopUpdates();
 
   const savedApi = getSavedApiUrl();
   if (!savedApi) {

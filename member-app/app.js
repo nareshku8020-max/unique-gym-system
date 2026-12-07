@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = '2.0.0';
+  const APP_VERSION = '2.0.1';
   const STORAGE_API_KEY = 'unique_gym_member_api_url';
   const STORAGE_TOKEN_KEY = 'unique_gym_member_session_token';
   const STORAGE_DASH_CACHE = 'unique_gym_member_dashboard_cache_v2';
@@ -375,15 +375,22 @@
     updateSignupDatePreview();
   }
 
+  function getPlanFee(plan) {
+    const s = liveSettings || DEFAULT_SETTINGS;
+    if (plan === '3 Months') return Number(s.ThreeMonthFee) || 3000;
+    if (plan === '6 Months') return Number(s.SixMonthFee) || 5500;
+    if (plan === '1 Year') return Number(s.OneYearFee) || 10000;
+    return Number(s.OneMonthFee) || 1200;
+  }
+
   function updateSignupDatePreview() {
     const preview = document.getElementById('signup-dates-preview');
     if (!preview) return;
     const checked = document.querySelector('input[name="signup-plan"]:checked');
     const plan = checked ? checked.value : '1 Month';
-    const joinDate = getTodayISO();
-    const expiryDate = addDays(joinDate, plan === '3 Months' ? 90 : 30);
-    const fee = plan === '3 Months' ? liveSettings.ThreeMonthFee : liveSettings.OneMonthFee;
-    preview.textContent = `Plan: ${plan} (${formatCurrency(fee)}) · ${formatDisplayDate(joinDate)} → ${formatDisplayDate(expiryDate)}`;
+    const days = plan === '3 Months' ? 90 : 30;
+    const fee = getPlanFee(plan);
+    preview.textContent = `Selected Plan: ${plan} (${formatCurrency(fee)} · ${days} Days) — Validity starts after Gagan approves your payment at reception.`;
   }
 
   /* ==================== AUTH GATE TABS & HANDLERS ==================== */
@@ -438,7 +445,15 @@
 
     try {
       const res = await apiPost({ action: 'memberLogin', identifier, password });
-      showToast(`Welcome back, ${res.dashboard?.member?.name || 'Member'}!`, 'success');
+      const pendingState =
+        Boolean(res.isPending) ||
+        Boolean(res.dashboard?.isPending) ||
+        String(res.dashboard?.member?.effectiveStatus || res.dashboard?.member?.status || '').toLowerCase() === 'pending';
+      if (pendingState) {
+        showToast("Your registration is waiting for Gagan's approval at Unique Gym reception.", 'warning');
+      } else {
+        showToast(`Welcome back, ${res.dashboard?.member?.name || 'Member'}!`, 'success');
+      }
       enterDashboard(res.token, res.dashboard);
     } catch (err) {
       showToast(err.message || 'Login failed.', 'error');
@@ -519,7 +534,15 @@
     try {
       const res = await apiPost({ action: 'verifyOtp', identifier, otp, newPassword });
       if (otpCountdownTimer) clearInterval(otpCountdownTimer);
-      showToast('OTP Verified! Loading your dashboard...', 'success');
+      const pendingState =
+        Boolean(res.isPending) ||
+        Boolean(res.dashboard?.isPending) ||
+        String(res.dashboard?.member?.effectiveStatus || res.dashboard?.member?.status || '').toLowerCase() === 'pending';
+      if (pendingState) {
+        showToast("OTP Verified! Your registration is awaiting Gagan's approval at reception.", 'warning');
+      } else {
+        showToast('OTP Verified! Loading your dashboard...', 'success');
+      }
       enterDashboard(res.token, res.dashboard);
     } catch (err) {
       showToast(err.message || 'Invalid OTP.', 'error');
@@ -611,9 +634,6 @@
       return;
     }
 
-    const joinDate = getTodayISO();
-    const expiryDate = addDays(joinDate, plan === '3 Months' ? 90 : 30);
-
     const btn = document.getElementById('btn-submit-signup');
     const spin = document.getElementById('signup-spinner');
     if (btn) btn.disabled = true;
@@ -628,17 +648,25 @@
         email,
         password,
         plan,
-        joinDate,
-        expiryDate,
       });
 
-      setText('signup-created-id', res.uniqueId || uniqueId);
+      const createdId = res.uniqueId || uniqueId;
+      const createdPlan = res.plan || plan;
+      setText('signup-created-name', res.name || name);
+      setText('signup-created-id', createdId);
+      setText('signup-created-plan', `${createdPlan} (${formatCurrency(getPlanFee(createdPlan))})`);
+      setText(
+        'signup-success-message',
+        res.message ||
+          'Registration submitted for approval! Please complete payment at Unique Gym reception so Gagan can approve and activate your account.'
+      );
       document.getElementById('form-member-signup')?.classList.add('hidden');
       document.getElementById('signup-success-box')?.classList.remove('hidden');
-      showToast('Account registered! You can now log in.', 'success');
-      // Pre-fill login input with newly created ID
+      showToast('Registration submitted for approval! Complete payment at Unique Gym reception.', 'success');
+      // Pre-fill login input with newly created ID so member can check approval status
       const loginIdInput = document.getElementById('login-identifier');
-      if (loginIdInput) loginIdInput.value = res.uniqueId || uniqueId;
+      if (loginIdInput) loginIdInput.value = createdId;
+      refreshPublicConfig({ silent: true });
     } catch (err) {
       if (errBox) {
         errBox.textContent = err.message || 'Registration failed.';
@@ -661,6 +689,7 @@
     setConnectionPill('syncing', 'Syncing');
 
     try {
+      const wasPending = isCurrentMemberPending();
       const data = await apiPost({ action: 'getMemberDashboard', token: sessionToken });
       currentDashboard = data;
       localStorage.setItem(STORAGE_DASH_CACHE, JSON.stringify(data));
@@ -671,7 +700,16 @@
       skel?.classList.add('hidden');
       renderDashboard();
       renderLiveScheduleAndFees();
-      if (!silent) showToast('Dashboard refreshed!', 'success');
+      if (wasPending && !isCurrentMemberPending()) {
+        showToast('Your membership has been approved and activated!', 'success');
+      } else if (!silent) {
+        showToast(
+          isCurrentMemberPending()
+            ? 'Still awaiting Gagan\'s approval at Unique Gym reception.'
+            : 'Dashboard refreshed!',
+          isCurrentMemberPending() ? 'info' : 'success'
+        );
+      }
     } catch (err) {
       skel?.classList.add('hidden');
       if (/session|unauthorized|expired/i.test(err.message)) {
@@ -684,6 +722,15 @@
     }
   }
 
+  function isCurrentMemberPending() {
+    if (!currentDashboard || !currentDashboard.member) return false;
+    const m = currentDashboard.member;
+    return (
+      Boolean(currentDashboard.isPending) ||
+      String(m.effectiveStatus || m.status || '').trim().toLowerCase() === 'pending'
+    );
+  }
+
   function renderDashboard() {
     if (!currentDashboard || !currentDashboard.member) return;
     const m = currentDashboard.member;
@@ -691,6 +738,50 @@
     const notifications = currentDashboard.notifications || [];
 
     const effStatus = m.effectiveStatus || m.status || 'Active';
+    const isPending = isCurrentMemberPending();
+
+    const pendingCard = document.getElementById('pending-approval-card');
+    const activeSections = document.getElementById('active-member-sections');
+    const navPayments = document.getElementById('nav-tab-payments');
+    const navInbox = document.getElementById('nav-tab-inbox');
+    const navGrid = document.getElementById('member-bottom-nav-grid');
+
+    if (isPending) {
+      pendingCard?.classList.remove('hidden');
+      activeSections?.classList.add('hidden');
+      navPayments?.classList.add('hidden');
+      navInbox?.classList.add('hidden');
+      if (navGrid) {
+        navGrid.classList.remove('grid-cols-4');
+        navGrid.classList.add('grid-cols-2');
+      }
+
+      setText('pending-card-name', m.name || 'Member');
+      setText('pending-card-contact', `${m.phone || ''}${m.email ? ' · ' + m.email : ''}`);
+      setText('pending-card-unique-id', m.uniqueId || m.memberId || '—');
+      setText('pending-card-plan', m.plan || '1 Month');
+      setText('pending-card-fee', formatCurrency(getPlanFee(m.plan || '1 Month')));
+      setText('pending-card-date', formatDisplayDate(m.submittedAt || m.joinDate || getTodayISO()));
+
+      // Ensure pending user is never shown Payments or Inbox tabs
+      if (activeDashTab === 'payments' || activeDashTab === 'inbox') {
+        switchDashTab('home');
+      }
+      const payList = document.getElementById('member-payments-list');
+      if (payList) payList.innerHTML = '';
+      setText('payments-total-paid', formatCurrency(0));
+      return;
+    }
+
+    pendingCard?.classList.add('hidden');
+    activeSections?.classList.remove('hidden');
+    navPayments?.classList.remove('hidden');
+    navInbox?.classList.remove('hidden');
+    if (navGrid) {
+      navGrid.classList.remove('grid-cols-2');
+      navGrid.classList.add('grid-cols-4');
+    }
+
     const daysLeft = m.daysLeft !== undefined && m.daysLeft !== null ? Number(m.daysLeft) : daysBetween(getTodayISO(), m.expiryDate);
     const isExpiringSoon = effStatus === 'Active' && daysLeft !== null && daysLeft >= 0 && daysLeft <= 5;
     const displayBadge = isExpiringSoon ? 'Expiring Soon' : effStatus;
@@ -859,15 +950,20 @@
   }
 
   function switchDashTab(tab) {
+    if (isCurrentMemberPending() && (tab === 'payments' || tab === 'inbox')) {
+      tab = 'home';
+    }
     activeDashTab = tab;
     ['home', 'payments', 'inbox', 'timings'].forEach((t) => {
       document.getElementById(`dash-tab-${t}`)?.classList.toggle('hidden', t !== tab);
     });
     document.querySelectorAll('.dash-nav-btn').forEach((btn) => {
-      const active = btn.getAttribute('data-dash-tab') === tab;
-      btn.className = active
-        ? 'dash-nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 transition'
-        : 'dash-nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-slate-400 hover:text-slate-200 transition';
+      const btnTab = btn.getAttribute('data-dash-tab');
+      const hiddenWhilePending = isCurrentMemberPending() && (btnTab === 'payments' || btnTab === 'inbox');
+      const active = btnTab === tab;
+      btn.className = `${hiddenWhilePending ? 'hidden ' : ''}dash-nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold ${
+        active ? 'text-emerald-400 bg-emerald-500/10' : 'text-slate-400 hover:text-slate-200'
+      } transition`;
     });
   }
 
@@ -1081,6 +1177,11 @@
     });
     document.getElementById('btn-open-inbox-from-banner')?.addEventListener('click', () => switchDashTab('inbox'));
     document.getElementById('btn-dash-refresh')?.addEventListener('click', () => refreshMemberDashboard({ silent: false }));
+    document.getElementById('btn-pending-refresh')?.addEventListener('click', () => refreshMemberDashboard({ silent: false }));
+    document.getElementById('btn-pending-logout')?.addEventListener('click', () => {
+      clearSession(true);
+      showToast('Signed out.', 'info');
+    });
     document.getElementById('btn-mark-notifs-read')?.addEventListener('click', markAllNotificationsRead);
     document.getElementById('btn-header-logout')?.addEventListener('click', () => {
       clearSession(true);

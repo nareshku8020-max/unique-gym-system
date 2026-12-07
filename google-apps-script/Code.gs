@@ -1,15 +1,16 @@
 /**
- * Unique Gym Management System (Owner: Gagan) — v2.0.0
+ * Unique Gym Management System (Owner: Gagan) — v2.0.1
  * Google Apps Script Web App Backend
  *
  * Auto-created & Auto-migrated Spreadsheet Tabs (preserves all existing data):
  *   1. Members       : memberId | name | phone | email | plan | joinDate | expiryDate | status | UniqueID | PasswordHash | SessionToken
- *   2. Payments      : paymentId | memberId | memberName | amount | paymentDate | method | notes | plan
- *   3. Attendance    : logId | memberId | memberName | date | checkInTime
- *   4. OTP_Logs      : otpId | identifier | memberId | email | phone | otpHash | purpose | expiresAt | createdAt | used
- *   5. Notifications : notificationId | memberId | type | title | message | createdAt | read
- *   6. Reminder_Logs : reminderId | memberId | memberName | phone | email | expiryDate | channel | sentDate | status | details
- *   7. Settings      : Key | Value
+ *   2. Pending       : pendingId | uniqueId | name | phone | email | plan | PasswordHash | submittedAt | status | SessionToken
+ *   3. Payments      : paymentId | memberId | memberName | amount | paymentDate | method | notes | plan
+ *   4. Attendance    : logId | memberId | memberName | date | checkInTime
+ *   5. OTP_Logs      : otpId | identifier | memberId | email | phone | otpHash | purpose | expiresAt | createdAt | used
+ *   6. Notifications : notificationId | memberId | type | title | message | createdAt | read
+ *   7. Reminder_Logs : reminderId | memberId | memberName | phone | email | expiryDate | channel | sentDate | status | details
+ *   8. Settings      : Key | Value
  *
  * SECURITY SETUP:
  *   In Apps Script Editor -> Project Settings -> Script Properties, add:
@@ -21,7 +22,7 @@
  *   automatic expiry reminders every day at 9:00 AM IST.
  */
 
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "2.0.1";
 const TIMEZONE = "Asia/Kolkata";
 const FALLBACK_OWNER_PIN = "CHANGE_ME_OWNER_PIN";
 const OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
@@ -34,6 +35,7 @@ const CACHE_KEYS = {
 
 const SHEETS = {
   MEMBERS: "Members",
+  PENDING: "Pending",
   PAYMENTS: "Payments",
   ATTENDANCE: "Attendance",
   OTP_LOGS: "OTP_Logs",
@@ -54,6 +56,18 @@ const HEADERS = {
     "status",
     "UniqueID",
     "PasswordHash",
+    "SessionToken",
+  ],
+  Pending: [
+    "pendingId",
+    "uniqueId",
+    "name",
+    "phone",
+    "email",
+    "plan",
+    "PasswordHash",
+    "submittedAt",
+    "status",
     "SessionToken",
   ],
   Payments: [
@@ -222,7 +236,7 @@ function doPost(e) {
       case "addMember":
         return jsonOut_(withLock_(function () { return createMember_(payload, "Active"); }));
       case "registerNewMember":
-        return jsonOut_(withLock_(function () { return createMember_(payload, "Pending"); }));
+        return jsonOut_(withLock_(function () { return registerPendingMember_(payload); }));
       case "approveMember":
         return jsonOut_(withLock_(function () { return approveMember_(payload); }));
       case "rejectMember":
@@ -261,7 +275,11 @@ function doPost(e) {
 function getAllData_(includeSecrets) {
   const sheets = ensureSheets_();
   const settings = readSettingsCached_(sheets.settings);
-  const members = readTable_(sheets.members, HEADERS.Members).map(sanitizeMember_);
+  const rawMembers = readTable_(sheets.members, HEADERS.Members).map(sanitizeMember_);
+  const members = rawMembers.filter(function (m) {
+    return String(m.status || "").trim().toLowerCase() !== "pending";
+  });
+  const pendingRequests = collectAllPendingRequests_(sheets, rawMembers);
   const payments = readTable_(sheets.payments, HEADERS.Payments);
   const attendance = readTable_(sheets.attendance, HEADERS.Attendance);
   const reminderLogs = readTable_(sheets.reminder_logs, HEADERS.Reminder_Logs).slice(-100);
@@ -270,6 +288,7 @@ function getAllData_(includeSecrets) {
     ok: true,
     version: APP_VERSION,
     members: members,
+    pendingRequests: pendingRequests,
     payments: payments,
     attendance: attendance,
     reminderLogs: reminderLogs,
@@ -290,7 +309,7 @@ function getPublicConfig_() {
 
   const sheets = ensureSheets_();
   const settings = readSettingsCached_(sheets.settings);
-  const suggestedId = generateNextId_(sheets.members, "UG-", 1000);
+  const suggestedId = generateNextIdAcrossSheets_(sheets, "UG-", 1000);
   const result = {
     ok: true,
     version: APP_VERSION,
@@ -343,7 +362,11 @@ function getOwnerDashboard_(data) {
 
   const sheets = ensureSheets_();
   const settings = readSettingsCached_(sheets.settings);
-  const members = readTable_(sheets.members, HEADERS.Members).map(sanitizeMember_);
+  const rawMembers = readTable_(sheets.members, HEADERS.Members).map(sanitizeMember_);
+  const pendingRequests = collectAllPendingRequests_(sheets, rawMembers);
+  const members = rawMembers.filter(function (m) {
+    return String(m.status || "").trim().toLowerCase() !== "pending";
+  });
   const payments = readTable_(sheets.payments, HEADERS.Payments);
   const attendance = readTable_(sheets.attendance, HEADERS.Attendance);
   const reminderLogs = readTable_(sheets.reminder_logs, HEADERS.Reminder_Logs).slice(-120);
@@ -354,7 +377,7 @@ function getOwnerDashboard_(data) {
   let activeCount = 0;
   let expiringSoonCount = 0;
   let expiredCount = 0;
-  let pendingCount = 0;
+  const pendingCount = pendingRequests.length;
 
   for (let i = 0; i < members.length; i++) {
     const m = members[i];
@@ -362,9 +385,7 @@ function getOwnerDashboard_(data) {
     m.effectiveStatus = eff;
     m.daysLeft = daysBetweenISO_(today, m.expiryDate);
 
-    if (eff === "Pending") {
-      pendingCount++;
-    } else if (eff === "Expired") {
+    if (eff === "Expired") {
       expiredCount++;
     } else if (eff === "Active") {
       activeCount++;
@@ -402,6 +423,7 @@ function getOwnerDashboard_(data) {
       todaysCheckins: todaysCheckins,
     },
     members: members,
+    pendingRequests: pendingRequests,
     payments: payments,
     attendance: attendance,
     reminderLogs: reminderLogs,
@@ -429,15 +451,35 @@ function getMemberDashboard_(data) {
   }
 
   const sheets = ensureSheets_();
-  const memberRow = findMemberRowByToken_(sheets.members, token);
-  if (!memberRow) {
+  const match = findAccountByToken_(sheets, token);
+  if (!match) {
     throw new Error("Session invalid or expired. Please login again.");
   }
 
-  return buildMemberDashboardPayload_(sheets, memberRow.obj);
+  if (match.isPending) {
+    return buildPendingDashboardPayload_(sheets, match.obj);
+  }
+  return buildMemberDashboardPayload_(sheets, match.obj);
+}
+
+function buildPendingDashboardPayload_(sheets, rawPending) {
+  const settings = readSettingsCached_(sheets.settings);
+  const pendingMember = sanitizePending_(rawPending);
+  return {
+    ok: true,
+    version: APP_VERSION,
+    isPending: true,
+    member: pendingMember,
+    payments: [],
+    notifications: [],
+    settings: sanitizeSettingsForPublic_(settings),
+  };
 }
 
 function buildMemberDashboardPayload_(sheets, rawMember) {
+  if (String(rawMember.status || "").trim().toLowerCase() === "pending") {
+    return buildPendingDashboardPayload_(sheets, rawMember);
+  }
   const settings = readSettingsCached_(sheets.settings);
   const member = sanitizeMember_(rawMember);
   const today = getTodayISO_();
@@ -470,6 +512,7 @@ function buildMemberDashboardPayload_(sheets, rawMember) {
   return {
     ok: true,
     version: APP_VERSION,
+    isPending: false,
     member: member,
     payments: memberPayments,
     notifications: memberNotifs,
@@ -482,7 +525,7 @@ function buildMemberDashboardPayload_(sheets, rawMember) {
 function checkUniqueIdAvailability_(rawId) {
   const sheets = ensureSheets_();
   const normalized = normalizeUniqueId_(rawId);
-  const suggested = generateNextId_(sheets.members, "UG-", 1000);
+  const suggested = generateNextIdAcrossSheets_(sheets, "UG-", 1000);
 
   if (!normalized) {
     return {
@@ -504,8 +547,22 @@ function checkUniqueIdAvailability_(rawId) {
     };
   }
 
+  const allPending = readTable_(sheets.pending, HEADERS.Pending);
+  const existsInPending = allPending.some(function (p) {
+    return String(p.uniqueId || "").trim().toUpperCase() === normalized;
+  });
+  if (existsInPending) {
+    return {
+      ok: true,
+      available: false,
+      normalizedId: normalized,
+      suggestedId: suggested,
+      message: "This Unique Member ID is already pending approval. Try " + suggested + ".",
+    };
+  }
+
   const allMembers = readTable_(sheets.members, HEADERS.Members);
-  const exists = allMembers.some(function (m) {
+  const existsInMembers = allMembers.some(function (m) {
     const id1 = String(m.memberId || "").trim().toUpperCase();
     const id2 = String(m.UniqueID || "").trim().toUpperCase();
     return id1 === normalized || id2 === normalized;
@@ -513,10 +570,10 @@ function checkUniqueIdAvailability_(rawId) {
 
   return {
     ok: true,
-    available: !exists,
+    available: !existsInMembers,
     normalizedId: normalized,
     suggestedId: suggested,
-    message: exists
+    message: existsInMembers
       ? "This Unique Member ID is already taken. Try " + suggested + "."
       : normalized + " is available!",
   };
@@ -524,7 +581,87 @@ function checkUniqueIdAvailability_(rawId) {
 
 /* ======================== MEMBER REGISTRATION ======================== */
 
+/**
+ * Strict self-registration flow from member-app/.
+ * Writes ONLY to the isolated Pending sheet — NEVER activates, NEVER assigns start/expiry dates,
+ * and NEVER writes to Members or Payments until Gagan explicitly approves.
+ */
+function registerPendingMember_(data) {
+  const sheets = ensureSheets_();
+
+  const name = String(data.name || "").trim();
+  if (!name) throw new Error("Full name is required.");
+
+  const rawPhone = String(data.phone || "").trim();
+  const phoneDigits = normalizePhone10_(rawPhone);
+  if (phoneDigits.length !== 10) {
+    throw new Error("A valid 10-digit phone number is required.");
+  }
+
+  const email = String(data.email || "").trim().toLowerCase();
+  if (!email || email.indexOf("@") === -1) {
+    throw new Error("A valid email address is required for OTP verification and notifications.");
+  }
+
+  const password = String(data.password || "").trim();
+  if (password.length < 4) {
+    throw new Error("Please create a password (minimum 4 characters).");
+  }
+
+  let uniqueId = normalizeUniqueId_(data.uniqueId || data.memberId || "");
+  if (uniqueId) {
+    if (!isValidUniqueId_(uniqueId)) {
+      throw new Error("Unique Member ID must be 3–24 characters (letters, numbers, hyphens, underscores).");
+    }
+  } else {
+    uniqueId = generateNextIdAcrossSheets_(sheets, "UG-", 1000);
+  }
+
+  // Strict Duplicate Protection across BOTH Members AND Pending requests
+  assertNoDuplicatePhoneOrId_(sheets, phoneDigits, uniqueId, "");
+
+  const plan = normalizePlan_(data.plan);
+  const passwordHash = hashPassword_(password);
+  const submittedAt = getTodayISO_();
+  const pendingId = "PEND-" + new Date().getTime() + "-" + Math.floor(10 + Math.random() * 89);
+
+  appendRowByHeaders_(sheets.pending, HEADERS.Pending, {
+    pendingId: pendingId,
+    uniqueId: uniqueId,
+    name: name,
+    phone: phoneDigits,
+    email: email,
+    plan: plan,
+    PasswordHash: passwordHash,
+    submittedAt: submittedAt,
+    status: "Pending",
+    SessionToken: "",
+  });
+
+  invalidateCache_();
+  return {
+    ok: true,
+    pending: true,
+    pendingId: pendingId,
+    memberId: uniqueId,
+    uniqueId: uniqueId,
+    name: name,
+    plan: plan,
+    submittedAt: submittedAt,
+    status: "Pending",
+    message:
+      "Registration submitted for approval! Please complete payment at Unique Gym reception so Gagan can approve and activate your account.",
+  };
+}
+
+/**
+ * Owner-initiated direct active member creation (from Desktop App / Owner Mobile App).
+ */
 function createMember_(data, initialStatus) {
+  if (String(initialStatus || "").toLowerCase() === "pending") {
+    return registerPendingMember_(data);
+  }
+
   const sheets = ensureSheets_();
   const membersSheet = sheets.members;
   const settings = readSettingsCached_(sheets.settings);
@@ -539,26 +676,7 @@ function createMember_(data, initialStatus) {
   }
 
   const email = String(data.email || "").trim().toLowerCase();
-  if (initialStatus === "Pending" && (!email || email.indexOf("@") === -1)) {
-    throw new Error("A valid email address is required for OTP verification and notifications.");
-  }
-
   const password = String(data.password || "").trim();
-  if (initialStatus === "Pending" && password.length < 4) {
-    throw new Error("Please create a password (minimum 4 characters).");
-  }
-
-  const existingMembers = readTable_(membersSheet, HEADERS.Members);
-
-  // Strict Duplicate Phone Protection across all members (Active, Pending, Expired, Inactive)
-  for (let i = 0; i < existingMembers.length; i++) {
-    const existingPhone = normalizePhone10_(existingMembers[i].phone);
-    if (existingPhone && existingPhone === phoneDigits) {
-      throw new Error(
-        "This phone number is already registered. Please login or contact Unique Gym reception."
-      );
-    }
-  }
 
   // Unique Member ID validation or auto-generation
   let uniqueId = normalizeUniqueId_(data.uniqueId || data.memberId || "");
@@ -566,18 +684,12 @@ function createMember_(data, initialStatus) {
     if (!isValidUniqueId_(uniqueId)) {
       throw new Error("Unique Member ID must be 3–24 characters (letters, numbers, hyphens, underscores).");
     }
-    const idTaken = existingMembers.some(function (m) {
-      return (
-        String(m.memberId || "").trim().toUpperCase() === uniqueId ||
-        String(m.UniqueID || "").trim().toUpperCase() === uniqueId
-      );
-    });
-    if (idTaken) {
-      throw new Error("This Unique Member ID (" + uniqueId + ") is already taken. Please choose another ID.");
-    }
   } else {
-    uniqueId = generateNextId_(membersSheet, "UG-", 1000);
+    uniqueId = generateNextIdAcrossSheets_(sheets, "UG-", 1000);
   }
+
+  // Strict Duplicate Protection across BOTH Members AND Pending requests
+  assertNoDuplicatePhoneOrId_(sheets, phoneDigits, uniqueId, "");
 
   const plan = normalizePlan_(data.plan);
   const joinDate = String(data.joinDate || getTodayISO_()).trim();
@@ -586,78 +698,51 @@ function createMember_(data, initialStatus) {
   ).trim();
   const passwordHash = password ? hashPassword_(password) : "";
 
-  const row = [
-    uniqueId,
-    name,
-    phoneDigits,
-    email,
-    plan,
-    joinDate,
-    expiryDate,
-    initialStatus,
-    uniqueId,
-    passwordHash,
-    "",
-  ];
+  appendRowByHeaders_(membersSheet, HEADERS.Members, {
+    memberId: uniqueId,
+    name: name,
+    phone: phoneDigits,
+    email: email,
+    plan: plan,
+    joinDate: joinDate,
+    expiryDate: expiryDate,
+    status: "Active",
+    UniqueID: uniqueId,
+    PasswordHash: passwordHash,
+    SessionToken: "",
+  });
 
-  const nextRow = membersSheet.getLastRow() + 1;
-  membersSheet.getRange(nextRow, 1, 1, row.length).setNumberFormat("@").setValues([row]);
-
-  // If added directly by Owner as Active, optionally log initial payment & welcome notification
-  if (initialStatus === "Active") {
-    const amount = Number(data.amount) || 0;
-    if (amount > 0 && data.logPayment !== false) {
-      appendPaymentRow_(sheets.payments, {
-        memberId: uniqueId,
-        memberName: name,
-        amount: amount,
-        paymentDate: joinDate,
-        method: String(data.method || "Cash").trim(),
-        notes: String(data.notes || "Initial Membership (" + plan + ")").trim(),
-        plan: plan,
-      });
-    }
-    appendNotificationRow_(sheets.notifications, {
+  const amount = Number(data.amount) || 0;
+  if (amount > 0 && data.logPayment !== false) {
+    appendPaymentRow_(sheets.payments, {
       memberId: uniqueId,
-      type: "welcome",
-      title: "Welcome to " + (settings.GymName || "Unique Gym") + "!",
-      message:
-        "Your " +
-        plan +
-        " membership is active! Valid until " +
-        formatDisplayDate_(expiryDate) +
-        ".",
-    });
-  } else {
-    appendNotificationRow_(sheets.notifications, {
-      memberId: uniqueId,
-      type: "pending",
-      title: "Registration Received",
-      message:
-        "Welcome " +
-        name +
-        "! Your ID is " +
-        uniqueId +
-        ". Meet " +
-        (settings.OwnerName || "Gagan") +
-        " at Unique Gym reception to activate your " +
-        plan +
-        " plan.",
+      memberName: name,
+      amount: amount,
+      paymentDate: joinDate,
+      method: String(data.method || "Cash").trim(),
+      notes: String(data.notes || "Initial Membership (" + plan + ")").trim(),
+      plan: plan,
     });
   }
+  appendNotificationRow_(sheets.notifications, {
+    memberId: uniqueId,
+    type: "welcome",
+    title: "Welcome to " + (settings.GymName || "Unique Gym") + "!",
+    message:
+      "Your " +
+      plan +
+      " membership is active! Valid until " +
+      formatDisplayDate_(expiryDate) +
+      ".",
+  });
 
   invalidateCache_();
   return {
     ok: true,
     memberId: uniqueId,
     uniqueId: uniqueId,
-    status: initialStatus,
-    message:
-      initialStatus === "Pending"
-        ? "Registration submitted! Your Unique Member ID is " +
-          uniqueId +
-          ". Meet Gagan at reception to activate."
-        : "Member " + name + " (" + uniqueId + ") added successfully!",
+    status: "Active",
+    message: "Member " + name + " (" + uniqueId + ") added successfully!",
   };
 }
 
@@ -671,7 +756,7 @@ function memberLogin_(data) {
   }
 
   const sheets = ensureSheets_();
-  const match = findMemberRowByIdentifier_(sheets.members, identifier);
+  const match = findAccountByIdentifier_(sheets, identifier);
   if (!match) {
     throw new Error("Account not found. Please check your Unique ID, phone, or email.");
   }
@@ -688,12 +773,17 @@ function memberLogin_(data) {
   }
 
   const token = generateSecureToken_();
-  sheets.members.getRange(match.rowNum, 11).setNumberFormat("@").setValue(token);
+  const targetSheet = match.source === "pending" ? sheets.pending : sheets.members;
+  setCellByHeader_(targetSheet, match.rowNum, "SessionToken", token);
   match.obj.SessionToken = token;
 
-  const dashboard = buildMemberDashboardPayload_(sheets, match.obj);
+  const dashboard = match.isPending
+    ? buildPendingDashboardPayload_(sheets, match.obj)
+    : buildMemberDashboardPayload_(sheets, match.obj);
+
   return {
     ok: true,
+    isPending: Boolean(match.isPending),
     token: token,
     dashboard: dashboard,
   };
@@ -704,9 +794,10 @@ function memberLogout_(data) {
   if (!token) return { ok: true };
 
   const sheets = ensureSheets_();
-  const match = findMemberRowByToken_(sheets.members, token);
+  const match = findAccountByToken_(sheets, token);
   if (match) {
-    sheets.members.getRange(match.rowNum, 11).setValue("");
+    const targetSheet = match.source === "pending" ? sheets.pending : sheets.members;
+    setCellByHeader_(targetSheet, match.rowNum, "SessionToken", "");
   }
   return { ok: true };
 }
@@ -720,12 +811,12 @@ function requestOtp_(data) {
 
   const sheets = ensureSheets_();
   const settings = readSettingsCached_(sheets.settings);
-  const match = findMemberRowByIdentifier_(sheets.members, identifier);
+  const match = findAccountByIdentifier_(sheets, identifier);
   if (!match) {
     throw new Error("No member account found for \"" + identifier + "\". Please register first.");
   }
 
-  const member = sanitizeMember_(match.obj);
+  const member = match.isPending ? sanitizePending_(match.obj) : sanitizeMember_(match.obj);
   const hasEmail = Boolean(member.email && member.email.indexOf("@") !== -1);
   const hasSmsWebhook = Boolean(settings.OtpWebhookUrl && settings.OtpApiKey);
   const hasWaApi = Boolean(
@@ -870,12 +961,12 @@ function verifyOtp_(data) {
   }
 
   const sheets = ensureSheets_();
-  const match = findMemberRowByIdentifier_(sheets.members, identifier);
+  const match = findAccountByIdentifier_(sheets, identifier);
   if (!match) {
     throw new Error("Member account not found.");
   }
 
-  const member = sanitizeMember_(match.obj);
+  const member = match.isPending ? sanitizePending_(match.obj) : sanitizeMember_(match.obj);
   const expectedHash = sha256Hex_("otp:" + member.uniqueId + ":" + otp);
   const now = Date.now();
 
@@ -916,18 +1007,23 @@ function verifyOtp_(data) {
 
   // Issue session token (and optionally set password if provided)
   const token = generateSecureToken_();
-  sheets.members.getRange(match.rowNum, 11).setNumberFormat("@").setValue(token);
+  const targetSheet = match.source === "pending" ? sheets.pending : sheets.members;
+  setCellByHeader_(targetSheet, match.rowNum, "SessionToken", token);
   match.obj.SessionToken = token;
 
   if (newPassword && newPassword.length >= 4) {
     const hash = hashPassword_(newPassword);
-    sheets.members.getRange(match.rowNum, 10).setNumberFormat("@").setValue(hash);
+    setCellByHeader_(targetSheet, match.rowNum, "PasswordHash", hash);
+    match.obj.PasswordHash = hash;
   }
 
-  const dashboard = buildMemberDashboardPayload_(sheets, match.obj);
+  const dashboard = match.isPending
+    ? buildPendingDashboardPayload_(sheets, match.obj)
+    : buildMemberDashboardPayload_(sheets, match.obj);
   return {
     ok: true,
     verified: true,
+    isPending: Boolean(match.isPending),
     token: token,
     dashboard: dashboard,
   };
@@ -938,8 +1034,9 @@ function markNotificationsRead_(data) {
   if (!token) throw new Error("Unauthorized");
 
   const sheets = ensureSheets_();
-  const match = findMemberRowByToken_(sheets.members, token);
+  const match = findAccountByToken_(sheets, token);
   if (!match) throw new Error("Session invalid.");
+  if (match.isPending) return { ok: true };
 
   const uniqueId = String(match.obj.UniqueID || match.obj.memberId || "").trim().toUpperCase();
   const notifSheet = sheets.notifications;
@@ -963,16 +1060,28 @@ function markNotificationsRead_(data) {
 /* ======================== OWNER MEMBER ACTIONS ======================== */
 
 function approveMember_(data) {
-  if (data.ownerPin) {
-    verifyOwnerPin_(data.ownerPin);
-  }
+  // Strictly owner-only action — always require valid OWNER_PIN
+  verifyOwnerPin_(data.ownerPin);
+
   const sheets = ensureSheets_();
   const settings = readSettingsCached_(sheets.settings);
-  const match = findMemberRowById_(sheets.members, data.memberId);
-  if (!match) throw new Error("Member not found: " + data.memberId);
+  const targetId = String(data.memberId || data.pendingId || data.uniqueId || "").trim();
+  if (!targetId) throw new Error("Member ID is required to approve.");
 
-  const member = sanitizeMember_(match.obj);
-  const plan = normalizePlan_(data.plan || member.plan);
+  const pendingMatch = findPendingRowById_(sheets.pending, targetId);
+  let legacyMemberMatch = null;
+  if (!pendingMatch) {
+    legacyMemberMatch = findMemberRowById_(sheets.members, targetId);
+    if (!legacyMemberMatch) {
+      throw new Error("Pending registration not found: " + targetId);
+    }
+    if (String(legacyMemberMatch.obj.status || "").trim().toLowerCase() !== "pending") {
+      throw new Error("Member " + targetId + " is already approved (" + legacyMemberMatch.obj.status + ").");
+    }
+  }
+
+  let member;
+  const plan = normalizePlan_(data.plan || (pendingMatch ? pendingMatch.obj.plan : legacyMemberMatch.obj.plan));
   const joinDate = String(data.joinDate || getTodayISO_()).trim();
   const expiryDate = String(
     data.expiryDate || addDaysISO_(joinDate, getPlanDays_(plan, data.customDays))
@@ -981,12 +1090,66 @@ function approveMember_(data) {
   const method = String(data.method || "Cash").trim();
   const notes = String(data.notes || "Initial Activation (" + plan + ")").trim();
 
-  sheets.members
-    .getRange(match.rowNum, 5, 1, 4)
-    .setNumberFormat("@")
-    .setValues([[plan, joinDate, expiryDate, "Active"]]);
+  if (pendingMatch) {
+    const rawP = pendingMatch.obj;
+    const uniqueId = normalizeUniqueId_(rawP.uniqueId || rawP.pendingId);
+    const phoneDigits = normalizePhone10_(rawP.phone);
+    const name = String(rawP.name || "").trim();
+    const email = String(rawP.email || "").trim().toLowerCase();
+    const passwordHash = String(rawP.PasswordHash || "").trim();
+    const sessionToken = String(rawP.SessionToken || "").trim();
 
-  // Log initial payment automatically
+    // Guard against concurrent duplicate creation in Members
+    const existingMembers = readTable_(sheets.members, HEADERS.Members);
+    const conflict = existingMembers.some(function (m) {
+      const mPhone = normalizePhone10_(m.phone);
+      const id1 = String(m.memberId || "").trim().toUpperCase();
+      const id2 = String(m.UniqueID || "").trim().toUpperCase();
+      return (phoneDigits && mPhone === phoneDigits) || id1 === uniqueId || id2 === uniqueId;
+    });
+    if (conflict) {
+      throw new Error("Cannot approve: a member with this Phone Number or Unique Member ID already exists in Members.");
+    }
+
+    // Move pending record into Members sheet as Active while preserving UniqueID, PasswordHash & SessionToken
+    appendRowByHeaders_(sheets.members, HEADERS.Members, {
+      memberId: uniqueId,
+      name: name,
+      phone: phoneDigits,
+      email: email,
+      plan: plan,
+      joinDate: joinDate,
+      expiryDate: expiryDate,
+      status: "Active",
+      UniqueID: uniqueId,
+      PasswordHash: passwordHash,
+      SessionToken: sessionToken,
+    });
+
+    // Remove from Pending sheet cleanly
+    sheets.pending.deleteRow(pendingMatch.rowNum);
+
+    member = {
+      memberId: uniqueId,
+      uniqueId: uniqueId,
+      name: name,
+      phone: phoneDigits,
+      email: email,
+      plan: plan,
+      joinDate: joinDate,
+      expiryDate: expiryDate,
+      status: "Active",
+    };
+  } else {
+    // Legacy Pending row already inside Members sheet
+    member = sanitizeMember_(legacyMemberMatch.obj);
+    setCellByHeader_(sheets.members, legacyMemberMatch.rowNum, "plan", plan);
+    setCellByHeader_(sheets.members, legacyMemberMatch.rowNum, "joinDate", joinDate);
+    setCellByHeader_(sheets.members, legacyMemberMatch.rowNum, "expiryDate", expiryDate);
+    setCellByHeader_(sheets.members, legacyMemberMatch.rowNum, "status", "Active");
+  }
+
+  // Log initial payment automatically in Payments sheet
   let paymentId = "";
   if (fee > 0) {
     paymentId = appendPaymentRow_(sheets.payments, {
@@ -1000,25 +1163,56 @@ function approveMember_(data) {
     });
   }
 
-  // Save welcome/approval notification
+  // Save welcome/approved notification so it appears in member dashboard
   appendNotificationRow_(sheets.notifications, {
     memberId: member.uniqueId,
     type: "approved",
-    title: "Membership Activated!",
+    title: "Membership Approved & Activated!",
     message:
       "Welcome to " +
       (settings.GymName || "Unique Gym") +
-      "! Your " +
+      "! Gagan has approved your " +
       plan +
-      " membership is now active. Valid until " +
+      " membership. Valid until " +
       formatDisplayDate_(expiryDate) +
-      ".",
+      (fee > 0 ? " (Paid ₹" + fee + " via " + method + ")." : "."),
   });
 
-  // Send welcome email if email exists
+  // Send approval confirmation email via MailApp.sendEmail()
+  let emailSent = false;
   if (member.email && member.email.indexOf("@") !== -1) {
     try {
       sendActivationEmail_(settings, member, plan, expiryDate, fee, paymentId);
+      emailSent = true;
+    } catch (_e) {
+      // Non-blocking
+    }
+  }
+
+  // Trigger optional WhatsApp webhook / Cloud API if configured
+  let whatsappSent = false;
+  if (
+    member.phone &&
+    (settings.WhatsAppWebhookUrl || settings.WhatsAppPhoneNumberId) &&
+    settings.WhatsAppApiToken
+  ) {
+    try {
+      const waMsg =
+        "Welcome to " +
+        (settings.GymName || "Unique Gym") +
+        ", " +
+        member.name +
+        "! Your membership (" +
+        member.uniqueId +
+        ") has been approved & activated. Plan: " +
+        plan +
+        " | Valid until: " +
+        formatDisplayDate_(expiryDate) +
+        (fee > 0 ? " | Paid: ₹" + fee + " (" + method + ")" : "") +
+        ". - " +
+        (settings.OwnerName || "Gagan");
+      sendWhatsAppApiMessage_(settings, member.phone, waMsg);
+      whatsappSent = true;
     } catch (_e) {
       // Non-blocking
     }
@@ -1028,27 +1222,56 @@ function approveMember_(data) {
   return {
     ok: true,
     memberId: member.uniqueId,
+    uniqueId: member.uniqueId,
     status: "Active",
     plan: plan,
     joinDate: joinDate,
     expiryDate: expiryDate,
+    amount: fee,
     paymentId: paymentId,
+    emailSent: emailSent,
+    whatsappSent: whatsappSent,
   };
 }
 
 function rejectMember_(data) {
   verifyOwnerPin_(data.ownerPin);
   const sheets = ensureSheets_();
-  const match = findMemberRowById_(sheets.members, data.memberId);
-  if (!match) throw new Error("Member not found: " + data.memberId);
+  const targetId = String(data.memberId || data.pendingId || data.uniqueId || "").trim();
+  if (!targetId) throw new Error("Pending request ID is required.");
 
-  const member = sanitizeMember_(match.obj);
-  sheets.members.deleteRow(match.rowNum);
+  const pendingMatch = findPendingRowById_(sheets.pending, targetId);
+  if (pendingMatch) {
+    const uid = String(pendingMatch.obj.uniqueId || pendingMatch.obj.pendingId || targetId).trim();
+    sheets.pending.deleteRow(pendingMatch.rowNum);
+    cleanupNotificationsForMember_(sheets.notifications, uid);
+    cleanupOtpSheet_(sheets.otp_logs, uid);
+    invalidateCache_();
+    return {
+      ok: true,
+      deletedMemberId: uid,
+      message: "Pending registration rejected & removed. Phone number and Unique Member ID are now available again.",
+    };
+  }
+
+  // Fallback: legacy Pending row in Members sheet
+  const legacyMatch = findMemberRowById_(sheets.members, targetId);
+  if (!legacyMatch) throw new Error("Pending registration not found: " + targetId);
+  if (String(legacyMatch.obj.status || "").trim().toLowerCase() !== "pending") {
+    throw new Error("Cannot reject an already active member. Use Delete Member instead.");
+  }
+
+  const member = sanitizeMember_(legacyMatch.obj);
+  sheets.members.deleteRow(legacyMatch.rowNum);
   cleanupNotificationsForMember_(sheets.notifications, member.uniqueId);
   cleanupOtpSheet_(sheets.otp_logs, member.uniqueId);
   invalidateCache_();
 
-  return { ok: true, deletedMemberId: member.uniqueId, message: "Pending registration rejected & removed." };
+  return {
+    ok: true,
+    deletedMemberId: member.uniqueId,
+    message: "Pending registration rejected & removed. Phone number and Unique Member ID are now available again.",
+  };
 }
 
 function renewMembership_(data) {
@@ -1191,6 +1414,7 @@ function deleteMember_(data) {
 }
 
 function updateMemberStatus_(data) {
+  verifyOwnerPin_(data.ownerPin);
   const sheets = ensureSheets_();
   const settings = readSettingsCached_(sheets.settings);
   const match = findMemberRowById_(sheets.members, data.memberId);
@@ -1245,7 +1469,7 @@ function ownerEditMember_(data) {
   const nextExpiry = data.expiryDate ? String(data.expiryDate).trim() : String(cur.expiryDate || "");
   const nextStatus = data.status ? String(data.status).trim() : String(cur.status || "Active");
 
-  // If phone changed, verify no duplicate
+  // If phone changed, verify no duplicate across BOTH Members and Pending
   if (nextPhone && nextPhone !== normalizePhone10_(cur.phone)) {
     const all = readTable_(sheets.members, HEADERS.Members);
     const conflict = all.some(function (m) {
@@ -1254,8 +1478,12 @@ function ownerEditMember_(data) {
         normalizePhone10_(m.phone) === nextPhone
       );
     });
-    if (conflict) {
-      throw new Error("Another member is already registered with phone number " + nextPhone + ".");
+    const allPending = readTable_(sheets.pending, HEADERS.Pending);
+    const pendingConflict = allPending.some(function (p) {
+      return normalizePhone10_(p.phone) === nextPhone;
+    });
+    if (conflict || pendingConflict) {
+      throw new Error("Another member or pending registration already uses phone number " + nextPhone + ".");
     }
   }
 
@@ -2020,6 +2248,210 @@ function findMemberRowByToken_(membersSheet, token) {
   return null;
 }
 
+function findPendingRowById_(pendingSheet, targetId) {
+  const needle = String(targetId || "").trim().toUpperCase();
+  if (!needle) return null;
+  const rows = readTableWithRowNums_(pendingSheet, HEADERS.Pending);
+  for (let i = 0; i < rows.length; i++) {
+    const p = rows[i].obj;
+    if (
+      String(p.uniqueId || "").trim().toUpperCase() === needle ||
+      String(p.pendingId || "").trim().toUpperCase() === needle
+    ) {
+      return rows[i];
+    }
+  }
+  return null;
+}
+
+function findPendingRowByIdentifier_(pendingSheet, identifier) {
+  const raw = String(identifier || "").trim();
+  const upper = raw.toUpperCase();
+  const lower = raw.toLowerCase();
+  const phone10 = normalizePhone10_(raw);
+
+  const rows = readTableWithRowNums_(pendingSheet, HEADERS.Pending);
+  for (let i = 0; i < rows.length; i++) {
+    const p = rows[i].obj;
+    const id1 = String(p.uniqueId || "").trim().toUpperCase();
+    const id2 = String(p.pendingId || "").trim().toUpperCase();
+    const pEmail = String(p.email || "").trim().toLowerCase();
+    const pPhone = normalizePhone10_(p.phone);
+
+    if (id1 === upper || (id2 && id2 === upper)) return rows[i];
+    if (pEmail && pEmail === lower) return rows[i];
+    if (phone10.length === 10 && pPhone === phone10) return rows[i];
+  }
+  return null;
+}
+
+function findPendingRowByToken_(pendingSheet, token) {
+  const needle = String(token || "").trim();
+  if (!needle) return null;
+  const rows = readTableWithRowNums_(pendingSheet, HEADERS.Pending);
+  for (let i = 0; i < rows.length; i++) {
+    if (String(rows[i].obj.SessionToken || "").trim() === needle) {
+      return rows[i];
+    }
+  }
+  return null;
+}
+
+function findAccountByIdentifier_(sheets, identifier) {
+  const memberMatch = findMemberRowByIdentifier_(sheets.members, identifier);
+  if (memberMatch) {
+    return {
+      source: "members",
+      rowNum: memberMatch.rowNum,
+      obj: memberMatch.obj,
+      isPending: String(memberMatch.obj.status || "").trim().toLowerCase() === "pending",
+    };
+  }
+  const pendingMatch = findPendingRowByIdentifier_(sheets.pending, identifier);
+  if (pendingMatch) {
+    return {
+      source: "pending",
+      rowNum: pendingMatch.rowNum,
+      obj: pendingMatch.obj,
+      isPending: true,
+    };
+  }
+  return null;
+}
+
+function findAccountByToken_(sheets, token) {
+  const memberMatch = findMemberRowByToken_(sheets.members, token);
+  if (memberMatch) {
+    return {
+      source: "members",
+      rowNum: memberMatch.rowNum,
+      obj: memberMatch.obj,
+      isPending: String(memberMatch.obj.status || "").trim().toLowerCase() === "pending",
+    };
+  }
+  const pendingMatch = findPendingRowByToken_(sheets.pending, token);
+  if (pendingMatch) {
+    return {
+      source: "pending",
+      rowNum: pendingMatch.rowNum,
+      obj: pendingMatch.obj,
+      isPending: true,
+    };
+  }
+  return null;
+}
+
+function collectAllPendingRequests_(sheets, preReadRawMembers) {
+  const pendingFromSheet = readTable_(sheets.pending, HEADERS.Pending).map(sanitizePending_);
+  const seen = {};
+  const result = [];
+
+  for (let i = 0; i < pendingFromSheet.length; i++) {
+    const item = pendingFromSheet[i];
+    const key = String(item.uniqueId || item.pendingId || "").toUpperCase();
+    if (key) seen[key] = true;
+    result.push(item);
+  }
+
+  // Backward compatibility: include any legacy Pending rows still sitting in Members sheet
+  const membersList = preReadRawMembers || readTable_(sheets.members, HEADERS.Members).map(sanitizeMember_);
+  for (let i = 0; i < membersList.length; i++) {
+    const m = membersList[i];
+    if (String(m.status || "").trim().toLowerCase() !== "pending") continue;
+    const key = String(m.uniqueId || m.memberId || "").toUpperCase();
+    if (key && seen[key]) continue;
+    if (key) seen[key] = true;
+    result.push(sanitizePending_(m));
+  }
+
+  result.sort(function (a, b) {
+    return String(b.submittedAt || "").localeCompare(String(a.submittedAt || ""));
+  });
+  return result;
+}
+
+function assertNoDuplicatePhoneOrId_(sheets, phoneDigits, uniqueId, excludeMemberId) {
+  const excludeUpper = String(excludeMemberId || "").trim().toUpperCase();
+  const uidUpper = String(uniqueId || "").trim().toUpperCase();
+
+  // 1. Check dedicated Pending sheet first
+  const pendingRows = readTable_(sheets.pending, HEADERS.Pending);
+  for (let i = 0; i < pendingRows.length; i++) {
+    const p = pendingRows[i];
+    const pId = String(p.uniqueId || "").trim().toUpperCase();
+    const pPhone = normalizePhone10_(p.phone);
+    if (excludeUpper && pId === excludeUpper) continue;
+    if (phoneDigits && pPhone === phoneDigits) {
+      throw new Error(
+        "This phone number already has a registration pending approval. Please wait for Gagan to approve your account or login to check your status."
+      );
+    }
+    if (uidUpper && pId === uidUpper) {
+      throw new Error(
+        "This Unique Member ID (" + uidUpper + ") is already pending approval. Please choose another ID."
+      );
+    }
+  }
+
+  // 2. Check Members sheet (both active/expired and any legacy Pending rows)
+  const memberRows = readTable_(sheets.members, HEADERS.Members);
+  for (let i = 0; i < memberRows.length; i++) {
+    const m = memberRows[i];
+    const id1 = String(m.memberId || "").trim().toUpperCase();
+    const id2 = String(m.UniqueID || "").trim().toUpperCase();
+    const mPhone = normalizePhone10_(m.phone);
+    const isLegacyPending = String(m.status || "").trim().toLowerCase() === "pending";
+    if (excludeUpper && (id1 === excludeUpper || id2 === excludeUpper)) continue;
+
+    if (phoneDigits && mPhone === phoneDigits) {
+      throw new Error(
+        isLegacyPending
+          ? "This phone number already has a registration pending approval. Please wait for Gagan to approve your account or login to check your status."
+          : "This phone number is already registered. Please login or contact Unique Gym reception."
+      );
+    }
+    if (uidUpper && (id1 === uidUpper || id2 === uidUpper)) {
+      throw new Error(
+        isLegacyPending
+          ? "This Unique Member ID (" + uidUpper + ") is already pending approval. Please choose another ID."
+          : "This Unique Member ID (" + uidUpper + ") is already taken. Please choose another ID."
+      );
+    }
+  }
+}
+
+function appendRowByHeaders_(sheet, expectedHeaders, obj) {
+  const lastCol = Math.max(sheet.getLastColumn(), expectedHeaders.length);
+  const headerRow = sheet
+    .getRange(1, 1, 1, lastCol)
+    .getValues()[0]
+    .map(function (h) {
+      return String(h || "").trim();
+    });
+
+  const row = [];
+  for (let c = 0; c < headerRow.length; c++) {
+    const key = headerRow[c];
+    row.push(key && obj[key] !== undefined ? obj[key] : "");
+  }
+  const nextRow = sheet.getLastRow() + 1;
+  sheet.getRange(nextRow, 1, 1, row.length).setNumberFormat("@").setValues([row]);
+  return nextRow;
+}
+
+function setCellByHeader_(sheet, rowNum, headerName, value) {
+  const lastCol = Math.max(sheet.getLastColumn(), 1);
+  const headerRow = sheet
+    .getRange(1, 1, 1, lastCol)
+    .getValues()[0]
+    .map(function (h) {
+      return String(h || "").trim();
+    });
+  const colIdx = headerRow.indexOf(headerName);
+  if (colIdx === -1) return;
+  sheet.getRange(rowNum, colIdx + 1).setNumberFormat("@").setValue(value);
+}
+
 function readTableWithRowNums_(sheet, expectedHeaders) {
   const values = sheet.getDataRange().getValues();
   if (values.length <= 1) return [];
@@ -2192,6 +2624,29 @@ function sanitizeMember_(raw) {
   };
 }
 
+function sanitizePending_(raw) {
+  const uniqueId = String(raw.uniqueId || raw.UniqueID || raw.memberId || "").trim();
+  const submittedAt = raw.submittedAt
+    ? formatCellDate_(raw.submittedAt)
+    : formatCellDate_(raw.joinDate);
+  return {
+    pendingId: String(raw.pendingId || "").trim(),
+    memberId: uniqueId,
+    uniqueId: uniqueId,
+    name: String(raw.name || "").trim(),
+    phone: String(raw.phone || "").trim(),
+    email: String(raw.email || "").trim(),
+    plan: normalizePlan_(raw.plan),
+    submittedAt: submittedAt || getTodayISO_(),
+    joinDate: "",
+    expiryDate: "",
+    status: "Pending",
+    effectiveStatus: "Pending",
+    daysLeft: null,
+    hasPassword: Boolean(String(raw.PasswordHash || "").trim()),
+  };
+}
+
 function verifyOwnerPin_(providedPin) {
   const storedPin = PropertiesService.getScriptProperties().getProperty("OWNER_PIN") || FALLBACK_OWNER_PIN;
   if (!storedPin || storedPin === "CHANGE_ME_OWNER_PIN") {
@@ -2333,6 +2788,29 @@ function generateNextId_(sheet, prefix, startNum) {
       }
     });
   }
+  return prefix + (max + 1);
+}
+
+function generateNextIdAcrossSheets_(sheets, prefix, startNum) {
+  let max = startNum;
+  const members = readTable_(sheets.members, HEADERS.Members);
+  members.forEach(function (m) {
+    [m.memberId, m.UniqueID].forEach(function (val) {
+      const match = String(val || "").trim().match(/^UG-(\d+)$/i);
+      if (match) {
+        const n = parseInt(match[1], 10);
+        if (!isNaN(n) && n > max) max = n;
+      }
+    });
+  });
+  const pendings = readTable_(sheets.pending, HEADERS.Pending);
+  pendings.forEach(function (p) {
+    const match = String(p.uniqueId || "").trim().match(/^UG-(\d+)$/i);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (!isNaN(n) && n > max) max = n;
+    }
+  });
   return prefix + (max + 1);
 }
 

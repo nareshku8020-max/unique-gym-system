@@ -8,9 +8,11 @@ export const state = {
   isLoading: false,
   lastSyncedAt: null,
   members: [],
+  pendingRequests: [],
   payments: [],
   attendance: [],
   reminderLogs: [],
+  sessionOwnerPin: '',
   settings: { ...APP_CONFIG.DEFAULT_SETTINGS },
   filters: {
     memberSearch: '',
@@ -38,6 +40,18 @@ export function findMemberById(memberId) {
   );
 }
 
+export function findPendingById(memberId) {
+  const id = String(memberId || '').trim().toUpperCase();
+  return (
+    (state.pendingRequests || []).find(
+      (p) =>
+        String(p.uniqueId || '').trim().toUpperCase() === id ||
+        String(p.memberId || '').trim().toUpperCase() === id ||
+        String(p.pendingId || '').trim().toUpperCase() === id
+    ) || null
+  );
+}
+
 export function findAttendanceById(logId) {
   const id = String(logId || '').trim().toUpperCase();
   return state.attendance.find((a) => String(a.logId || '').trim().toUpperCase() === id) || null;
@@ -47,6 +61,7 @@ export function saveDashboardCache() {
   try {
     const payload = {
       members: state.members,
+      pendingRequests: state.pendingRequests,
       payments: state.payments,
       attendance: state.attendance,
       reminderLogs: state.reminderLogs,
@@ -64,7 +79,14 @@ export function hydrateDashboardCache() {
     const raw = localStorage.getItem(APP_CONFIG.STORAGE_KEYS.DASHBOARD_CACHE);
     if (!raw) return false;
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed.members)) state.members = parsed.members;
+    if (Array.isArray(parsed.members)) {
+      state.members = parsed.members.filter((m) => String(m.status || '').trim().toLowerCase() !== 'pending');
+    }
+    if (Array.isArray(parsed.pendingRequests)) {
+      state.pendingRequests = parsed.pendingRequests;
+    } else if (Array.isArray(parsed.members)) {
+      state.pendingRequests = parsed.members.filter((m) => String(m.status || '').trim().toLowerCase() === 'pending');
+    }
     if (Array.isArray(parsed.payments)) state.payments = parsed.payments;
     if (Array.isArray(parsed.attendance)) state.attendance = parsed.attendance;
     if (Array.isArray(parsed.reminderLogs)) state.reminderLogs = parsed.reminderLogs;

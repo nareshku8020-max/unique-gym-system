@@ -45,7 +45,7 @@
               <span>Checking</span>
             </span>
           </div>
-          <p class="text-[11px] text-emerald-400/90 font-medium truncate">Owner: Gagan · Member Portal v2.0</p>
+          <p class="text-[11px] text-emerald-400/90 font-medium truncate">Owner: Gagan · Member Portal v2.0.1</p>
         </div>
       </div>
 
@@ -230,19 +230,36 @@
           <p class="text-xs text-slate-400 mt-0.5">Choose your Unique Member ID &amp; Password. Activation is completed by Gagan at reception.</p>
         </div>
 
-        <!-- Registration Success Box -->
-        <div id="signup-success-box" class="hidden rounded-2xl bg-emerald-500/15 border border-emerald-500/40 p-4 space-y-3">
-          <div class="flex items-center gap-2 text-emerald-300 font-bold text-sm">
-            <span class="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center text-xs">✓</span>
-            <span>Registration Submitted!</span>
+        <!-- Registration Success Box (Pending Approval Confirmation) -->
+        <div id="signup-success-box" class="hidden rounded-2xl bg-amber-500/10 border border-amber-500/40 p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-amber-300 font-bold text-sm">
+              <span class="w-5 h-5 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center text-xs font-extrabold">⏳</span>
+              <span>Pending Owner Approval</span>
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-200 border border-amber-500/40">Pending</span>
           </div>
-          <p class="text-xs text-emerald-100 leading-relaxed">
-            Your Unique Member ID is <strong id="signup-created-id" class="text-emerald-300 font-mono text-sm"></strong>. Meet Gagan at Unique Gym reception to activate your plan.
+          <p id="signup-success-message" class="text-xs text-slate-100 leading-relaxed font-medium">
+            Registration submitted for approval! Please complete payment at Unique Gym reception so Gagan can approve and activate your account.
           </p>
+          <div class="p-3 rounded-xl bg-[#090D16]/85 border border-white/10 space-y-1.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-slate-400">Name</span>
+              <strong id="signup-created-name" class="text-white truncate">—</strong>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-slate-400">Unique Member ID</span>
+              <strong id="signup-created-id" class="text-emerald-300 font-mono text-sm">—</strong>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-slate-400">Selected Plan</span>
+              <strong id="signup-created-plan" class="text-amber-300">—</strong>
+            </div>
+          </div>
           <div class="flex gap-2 pt-1">
             <button id="btn-signup-goto-login" type="button"
-              class="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950">
-              Login Now
+              class="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
+              Check Approval Status
             </button>
             <button id="btn-signup-another" type="button"
               class="px-3 py-2.5 rounded-xl text-xs font-semibold bg-slate-900 border border-white/10 text-slate-300">
@@ -342,6 +359,62 @@
 
       <!-- TAB: HOME -->
       <section id="dash-tab-home" class="space-y-4">
+        <!-- Pending Owner Approval Card (Shown ONLY when registration is still Pending) -->
+        <div id="pending-approval-card" class="hidden space-y-4 fade-in">
+          <div class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#1B1726] via-[#111827] to-[#090D16] border border-amber-500/40 p-5 shadow-glass space-y-4">
+            <div class="pointer-events-none absolute -right-10 -top-10 w-36 h-36 rounded-full bg-amber-500/15 blur-2xl"></div>
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/40">
+                  <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                  <span>Pending Owner Approval</span>
+                </span>
+                <h2 id="pending-card-name" class="text-xl font-extrabold text-white mt-3 truncate">Member Name</h2>
+                <p id="pending-card-contact" class="text-xs text-slate-400 mt-0.5 truncate">—</p>
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
+              <p class="text-xs font-bold text-amber-200 leading-relaxed">
+                Your registration is waiting for Gagan's approval at Unique Gym reception.
+              </p>
+              <p class="text-[11px] text-slate-300 leading-relaxed">
+                Please complete payment at Unique Gym reception. Once Gagan approves your account, your membership validity and payment receipt will unlock automatically.
+              </p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-white/10">
+              <div class="p-3 rounded-xl bg-[#090D16]/85 border border-white/5">
+                <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Unique Member ID</div>
+                <div id="pending-card-unique-id" class="text-sm font-mono font-extrabold text-emerald-300 mt-1">UG-1001</div>
+              </div>
+              <div class="p-3 rounded-xl bg-[#090D16]/85 border border-white/5 text-right">
+                <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Selected Plan</div>
+                <div id="pending-card-plan" class="text-sm font-bold text-white mt-1">1 Month</div>
+                <div id="pending-card-fee" class="text-[11px] text-amber-300 font-semibold mt-0.5">₹1,200</div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between text-[11px] text-slate-400 px-1">
+              <span>Submitted on <strong id="pending-card-date" class="text-slate-200">—</strong></span>
+              <span class="text-amber-300 font-semibold">Not Active Yet</span>
+            </div>
+
+            <div class="flex gap-2.5 pt-1">
+              <button id="btn-pending-refresh" type="button"
+                class="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
+                Refresh Approval Status
+              </button>
+              <button id="btn-pending-logout" type="button"
+                class="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 transition">
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active / Approved Member Sections (Strictly hidden while Pending) -->
+        <div id="active-member-sections" class="space-y-4">
         <!-- Prominent Unread Renewal / Approval Notification Banner -->
         <div id="dash-notif-banner" class="hidden rounded-2xl bg-gradient-to-r from-emerald-500/20 via-teal-500/15 to-slate-900 border border-emerald-500/40 p-4 space-y-1.5 fade-in">
           <div class="flex items-start justify-between gap-2">
@@ -409,6 +482,7 @@
               <div id="tracker-end-date" class="font-bold text-emerald-300 mt-0.5">—</div>
             </div>
           </div>
+        </div>
         </div>
 
         <!-- Quick Live Gym Status Card -->
@@ -518,7 +592,7 @@
 
   <!-- Bottom Tab Navigation (Visible When Logged In) -->
   <nav id="member-bottom-nav" class="hidden fixed bottom-0 inset-x-0 z-40 glass-bottom-nav px-3 py-2">
-    <div class="max-w-md mx-auto grid grid-cols-4 gap-1">
+    <div id="member-bottom-nav-grid" class="max-w-md mx-auto grid grid-cols-4 gap-1">
       <button type="button" data-dash-tab="home"
         class="dash-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-emerald-400 bg-emerald-500/10">
         <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -526,14 +600,14 @@
         </svg>
         <span>Home</span>
       </button>
-      <button type="button" data-dash-tab="payments"
+      <button id="nav-tab-payments" type="button" data-dash-tab="payments"
         class="dash-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-slate-400">
         <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
         </svg>
         <span>Payments</span>
       </button>
-      <button type="button" data-dash-tab="inbox"
+      <button id="nav-tab-inbox" type="button" data-dash-tab="inbox"
         class="dash-nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold text-slate-400">
         <span id="nav-inbox-dot" class="hidden absolute top-1.5 right-6 w-2 h-2 rounded-full bg-emerald-400"></span>
         <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">

@@ -5,37 +5,40 @@ import {
   checkAddMemberUniqueIdLive,
   closeModal,
   handleAddMemberSubmit,
+  handleApprovePendingSubmit,
   handleDeleteMemberSubmit,
   handleOwnerEditAttendanceSubmit,
   handleOwnerEditMemberSubmit,
+  handleRejectPendingSubmit,
   handleRenewMemberSubmit,
   handleSaveDbSettings,
   handleSendWhatsAppModal,
   handleTestDbConnection,
   openAddMemberModal,
+  openApprovePendingModal,
   openDbSetupModal,
   openDeleteMemberModal,
   openOwnerEditAttendanceModal,
   openOwnerEditMemberModal,
+  openRejectPendingModal,
   openRenewMemberModal,
   openWhatsAppModal,
   recalcOwnerEditMemberExpiry,
   setSyncCallback,
   suggestNextLocalUniqueId,
   updateAddMemberExpiry,
+  updateApprovePendingPreview,
   updateDbResolvedPreview,
   updateRenewModalPreview,
 } from './modals.js';
-import { findMemberById, hydrateDashboardCache, saveDashboardCache, state } from './state.js';
+import { findMemberById, findPendingById, hydrateDashboardCache, saveDashboardCache, state } from './state.js';
 import {
   buildWhatsAppTemplate,
-  calculateExpiryDate,
   compareVersions,
   debounce,
   getCurrentTime12h,
   getPlanFee,
   getTodayISO,
-  normalizePlanName,
   openWhatsAppLink,
   showToast,
 } from './utils.js';
@@ -125,6 +128,7 @@ export async function syncAllData({ silent = false } = {}) {
   try {
     const data = await api.getAll(apiUrl);
     state.members = data.members;
+    state.pendingRequests = data.pendingRequests || [];
     state.payments = data.payments;
     state.attendance = data.attendance;
     state.reminderLogs = data.reminderLogs || [];
@@ -168,34 +172,6 @@ function switchView(viewName) {
     renderQrPreviewState();
   } else if (viewName === 'reminders') {
     renderBulkReminders();
-  }
-}
-
-async function handleApproveMember(memberId) {
-  const member = findMemberById(memberId);
-  if (!member) return;
-
-  const plan = normalizePlanName(member.plan);
-  const joinDate = getTodayISO();
-  const expiryDate = calculateExpiryDate(joinDate, plan);
-  const fee = getPlanFee(plan, state.settings);
-
-  setLoadingOverlay(true, `Activating ${member.name} & logging ₹${fee} payment...`);
-  try {
-    await api.approveMember({
-      memberId: member.uniqueId || member.memberId,
-      plan,
-      joinDate,
-      expiryDate,
-      amount: fee,
-      method: 'Cash',
-    });
-    showToast(`${member.name} approved, activated & ₹${fee} fee logged!`, 'success');
-    await syncAllData({ silent: true });
-  } catch (err) {
-    showToast(err.message || 'Failed to approve member.', 'error');
-  } finally {
-    setLoadingOverlay(false);
   }
 }
 
@@ -518,11 +494,19 @@ function bindEvents() {
   });
   document.getElementById('form-add-member')?.addEventListener('submit', handleAddMemberSubmit);
 
-  // Renew & Delete Member Modals
+  // Renew, Delete, Approve & Reject Modals
   document.getElementById('orm-plan')?.addEventListener('change', updateRenewModalPreview);
   document.getElementById('orm-custom-days')?.addEventListener('input', updateRenewModalPreview);
   document.getElementById('form-owner-renew')?.addEventListener('submit', handleRenewMemberSubmit);
   document.getElementById('form-owner-delete-member')?.addEventListener('submit', handleDeleteMemberSubmit);
+  document.getElementById('oap-plan')?.addEventListener('change', (e) => {
+    const amt = document.getElementById('oap-amount');
+    if (amt) amt.value = String(getPlanFee(e.target.value, state.settings));
+    updateApprovePendingPreview();
+  });
+  document.getElementById('oap-join-date')?.addEventListener('change', updateApprovePendingPreview);
+  document.getElementById('form-owner-approve')?.addEventListener('submit', handleApprovePendingSubmit);
+  document.getElementById('form-owner-reject')?.addEventListener('submit', handleRejectPendingSubmit);
 
   // WhatsApp & Owner Edit Modals
   document.querySelectorAll('[data-wa-template]').forEach((btn) => {
@@ -680,11 +664,15 @@ function bindEvents() {
     const logId = target.getAttribute('data-log-id');
 
     switch (action) {
+      case 'open-owner-approve':
       case 'approve-member':
-        await handleApproveMember(memberId);
+        openApprovePendingModal(memberId);
+        break;
+      case 'open-owner-reject':
+        openRejectPendingModal(memberId);
         break;
       case 'wa-welcome': {
-        const m = findMemberById(memberId);
+        const m = findPendingById(memberId) || findMemberById(memberId);
         if (m) await openWhatsAppLink(m.phone, buildWhatsAppTemplate('welcome', m, state.settings));
         break;
       }

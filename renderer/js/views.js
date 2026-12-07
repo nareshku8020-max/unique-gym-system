@@ -84,7 +84,7 @@ export function renderHeaderAndBadges() {
   }
 
   // Pending & Due Reminder sidebar badges
-  const pendingCount = state.members.filter((m) => String(m.status || '').trim().toLowerCase() === 'pending').length;
+  const pendingCount = (state.pendingRequests || []).length;
   const badge = document.getElementById('pending-nav-badge');
   if (badge) {
     badge.textContent = String(pendingCount);
@@ -126,7 +126,7 @@ export function renderDashboard() {
   const totalMembers = state.members.length;
   const activeMembers = state.members.filter((m) => getEffectiveStatus(m) === 'Active').length;
   const expiredMembers = state.members.filter((m) => getEffectiveStatus(m) === 'Expired').length;
-  const pendingMembers = state.members.filter((m) => String(m.status || '').trim().toLowerCase() === 'pending');
+  const pendingMembers = state.pendingRequests || [];
   const expiringMembers = state.members
     .filter((m) => isExpiringWithinDays(m, 5))
     .sort((a, b) => (daysUntil(a.expiryDate) ?? 99) - (daysUntil(b.expiryDate) ?? 99));
@@ -175,25 +175,31 @@ export function renderDashboard() {
           const uid = m.uniqueId || m.memberId;
           const validPhone = Boolean(formatWhatsAppPhone(m.phone));
           const planFee = getPlanFee(m.plan, state.settings);
+          const subDate = formatDisplayDate(m.submittedAt || m.joinDate || '');
           return `
-            <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#090D16]/75 border border-white/10 hover:border-emerald-500/30 transition">
+            <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#090D16]/75 border border-amber-500/25 hover:border-emerald-500/35 transition">
               <div class="min-w-0">
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
                   <span class="font-semibold text-slate-100 truncate">${escapeHtml(m.name)}</span>
                   <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-emerald-300">${escapeHtml(uid)}</span>
                   <span class="text-xs px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">${escapeHtml(normalizePlanName(m.plan))} · ${formatCurrency(planFee)}</span>
                 </div>
                 <p class="text-xs text-slate-400 mt-1">${escapeHtml(m.phone || 'No phone')}${m.email ? ' · ' + escapeHtml(m.email) : ''}</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">Submitted: ${escapeHtml(subDate)}</p>
               </div>
-              <div class="flex items-center gap-2">
-                <button type="button" data-action="approve-member" data-member-id="${escapeHtml(uid)}"
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-action="open-owner-approve" data-member-id="${escapeHtml(uid)}"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
-                  Approve &amp; Log Fee
+                  Approve
                 </button>
                 <button type="button" data-action="wa-welcome" data-member-id="${escapeHtml(uid)}"
                   ${validPhone ? '' : 'disabled'}
-                  class="px-3 py-1.5 rounded-lg text-xs font-medium bg-green-600/20 hover:bg-green-600/30 text-green-300 border border-green-500/30 disabled:opacity-40 transition">
+                  class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-green-600/20 hover:bg-green-600/30 text-green-300 border border-green-500/30 disabled:opacity-40 transition">
                   WhatsApp
+                </button>
+                <button type="button" data-action="open-owner-reject" data-member-id="${escapeHtml(uid)}"
+                  class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition">
+                  Reject
                 </button>
               </div>
             </div>`;
@@ -256,7 +262,7 @@ export function renderPendingMembers() {
   const countEl = document.getElementById('pending-total-label');
   if (!tbody) return;
 
-  const pending = state.members.filter((m) => String(m.status || '').trim().toLowerCase() === 'pending');
+  const pending = state.pendingRequests || [];
   if (countEl) {
     countEl.textContent = `${pending.length} pending ${pending.length === 1 ? 'request' : 'requests'}`;
   }
@@ -277,23 +283,27 @@ export function renderPendingMembers() {
       const validPhone = Boolean(formatWhatsAppPhone(m.phone));
       const plan = normalizePlanName(m.plan);
       const fee = getPlanFee(plan, state.settings);
+      const subDate = formatDisplayDate(m.submittedAt || m.joinDate || '');
       return `
         <tr class="border-t border-white/5 hover:bg-white/[0.03] transition">
           <td class="px-4 py-3.5">
             <div class="font-semibold text-slate-100">${escapeHtml(m.name)}</div>
-            <div class="text-xs text-slate-400"><span class="font-mono text-emerald-300">${escapeHtml(uid)}</span>${m.email ? ' · ' + escapeHtml(m.email) : ''}</div>
+            <div class="text-xs font-mono text-emerald-300 mt-0.5">${escapeHtml(uid)}</div>
           </td>
-          <td class="px-4 py-3.5 text-sm text-slate-200">${escapeHtml(m.phone || '—')}</td>
+          <td class="px-4 py-3.5 text-xs">
+            <div class="text-sm text-slate-200">${escapeHtml(m.phone || '—')}</div>
+            <div class="text-slate-400 mt-0.5">${escapeHtml(m.email || 'No email')}</div>
+          </td>
           <td class="px-4 py-3.5">
             <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 text-slate-200 border border-white/10">
               ${escapeHtml(plan)} (${formatCurrency(fee)})
             </span>
           </td>
-          <td class="px-4 py-3.5 text-sm text-slate-300">${formatDisplayDate(m.joinDate)}</td>
+          <td class="px-4 py-3.5 text-sm text-slate-300 whitespace-nowrap">${escapeHtml(subDate)}</td>
           <td class="px-4 py-3.5">${getStatusBadgeHtml('Pending')}</td>
           <td class="px-4 py-3.5">
             <div class="flex flex-wrap items-center justify-end gap-2">
-              <button type="button" data-action="approve-member" data-member-id="${escapeHtml(uid)}"
+              <button type="button" data-action="open-owner-approve" data-member-id="${escapeHtml(uid)}"
                 class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
                 Approve &amp; Activate
               </button>
@@ -302,7 +312,7 @@ export function renderPendingMembers() {
                 class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-green-600 hover:bg-green-500 text-white disabled:opacity-40 transition">
                 WhatsApp
               </button>
-              <button type="button" data-action="open-owner-delete-member" data-member-id="${escapeHtml(uid)}"
+              <button type="button" data-action="open-owner-reject" data-member-id="${escapeHtml(uid)}"
                 class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition">
                 Reject
               </button>
@@ -321,15 +331,19 @@ export function renderMembers() {
   const query = state.filters.memberSearch.trim().toLowerCase();
   const statusFilter = state.filters.memberStatus;
   const planFilter = state.filters.memberPlan;
+  const isPendingFilter = statusFilter === 'Pending';
+  const sourceList = isPendingFilter ? state.pendingRequests || [] : state.members;
 
-  const filtered = state.members.filter((m) => {
-    const effStatus = getEffectiveStatus(m);
+  const filtered = sourceList.filter((m) => {
+    const effStatus = isPendingFilter ? 'Pending' : getEffectiveStatus(m);
     const plan = normalizePlanName(m.plan);
 
-    if (statusFilter === 'Expiring') {
-      if (!isExpiringWithinDays(m, 5)) return false;
-    } else if (statusFilter !== 'All' && effStatus !== statusFilter) {
-      return false;
+    if (!isPendingFilter) {
+      if (statusFilter === 'Expiring') {
+        if (!isExpiringWithinDays(m, 5)) return false;
+      } else if (statusFilter !== 'All' && effStatus !== statusFilter) {
+        return false;
+      }
     }
     if (planFilter !== 'All' && plan !== planFilter) return false;
 
@@ -341,14 +355,16 @@ export function renderMembers() {
   });
 
   if (countLabel) {
-    countLabel.textContent = `Showing ${filtered.length} of ${state.members.length} members`;
+    countLabel.textContent = isPendingFilter
+      ? `Showing ${filtered.length} of ${sourceList.length} pending requests`
+      : `Showing ${filtered.length} of ${state.members.length} members`;
   }
 
   if (filtered.length === 0) {
     tbody.innerHTML = `
       <tr>
         <td colspan="6" class="px-4 py-12 text-center text-slate-400">
-          No members match your current search or filters.
+          ${isPendingFilter ? 'No pending requests match your search.' : 'No members match your current search or filters.'}
         </td>
       </tr>`;
     return;
@@ -357,37 +373,36 @@ export function renderMembers() {
   tbody.innerHTML = filtered
     .map((m) => {
       const uid = m.uniqueId || m.memberId;
-      const effStatus = getEffectiveStatus(m);
+      const effStatus = isPendingFilter ? 'Pending' : getEffectiveStatus(m);
       const plan = normalizePlanName(m.plan);
       const validPhone = Boolean(formatWhatsAppPhone(m.phone));
-      const remaining = daysUntil(m.expiryDate);
+      const remaining = effStatus === 'Pending' ? null : daysUntil(m.expiryDate);
       let expiryHint = '';
       if (effStatus === 'Active' && remaining !== null && remaining <= 5 && remaining >= 0) {
         expiryHint = `<div class="text-[11px] text-amber-400 font-semibold mt-0.5">${remaining === 0 ? 'Expires today' : `${remaining}d left`}</div>`;
       }
 
-      return `
-        <tr class="border-t border-white/5 hover:bg-white/[0.03] transition">
-          <td class="px-4 py-3.5">
-            <div class="flex items-center gap-2">
-              <span class="font-semibold text-slate-100">${escapeHtml(m.name)}</span>
-              <span class="px-2 py-0.5 rounded bg-slate-800/90 text-[11px] font-mono text-emerald-300 border border-white/5">${escapeHtml(uid)}</span>
-            </div>
-            <div class="text-xs text-slate-400 mt-0.5">${escapeHtml(m.email || 'No email')}</div>
-          </td>
-          <td class="px-4 py-3.5 text-sm text-slate-200 whitespace-nowrap">${escapeHtml(m.phone || '—')}</td>
-          <td class="px-4 py-3.5 whitespace-nowrap">
-            <span class="text-xs font-medium px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 border border-white/10">${escapeHtml(plan)}</span>
-          </td>
-          <td class="px-4 py-3.5 text-xs text-slate-300 whitespace-nowrap">
-            <div>Join: ${formatDisplayDate(m.joinDate)}</div>
-            <div class="text-slate-100 font-medium mt-0.5">Exp: ${formatDisplayDate(m.expiryDate)}</div>
-            ${expiryHint}
-          </td>
-          <td class="px-4 py-3.5 whitespace-nowrap">${getStatusBadgeHtml(effStatus)}</td>
-          <td class="px-4 py-3.5">
-            <div class="flex flex-wrap items-center justify-end gap-1.5">
-              <button type="button" data-action="open-owner-renew" data-member-id="${escapeHtml(uid)}"
+      const datesCell =
+        effStatus === 'Pending'
+          ? `<div>Submitted: ${formatDisplayDate(m.submittedAt || m.joinDate)}</div><div class="text-amber-300 font-medium mt-0.5">Awaiting Approval</div>`
+          : `<div>Join: ${formatDisplayDate(m.joinDate)}</div><div class="text-slate-100 font-medium mt-0.5">Exp: ${formatDisplayDate(m.expiryDate)}</div>${expiryHint}`;
+
+      const actionsCell =
+        effStatus === 'Pending'
+          ? `<button type="button" data-action="open-owner-approve" data-member-id="${escapeHtml(uid)}"
+                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
+                Approve
+              </button>
+              <button type="button" data-action="wa-welcome" data-member-id="${escapeHtml(uid)}"
+                ${validPhone ? '' : 'disabled'}
+                class="px-2.5 py-1 rounded-lg text-xs font-medium bg-green-600/20 hover:bg-green-600/35 text-green-300 border border-green-500/30 disabled:opacity-40 transition">
+                WhatsApp
+              </button>
+              <button type="button" data-action="open-owner-reject" data-member-id="${escapeHtml(uid)}"
+                class="px-2.5 py-1 rounded-lg text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition">
+                Reject
+              </button>`
+          : `<button type="button" data-action="open-owner-renew" data-member-id="${escapeHtml(uid)}"
                 class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 transition">
                 Renew
               </button>
@@ -403,8 +418,25 @@ export function renderMembers() {
               <button type="button" data-action="open-owner-delete-member" data-member-id="${escapeHtml(uid)}"
                 class="px-2.5 py-1 rounded-lg text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition">
                 Delete
-              </button>
+              </button>`;
+
+      return `
+        <tr class="border-t border-white/5 hover:bg-white/[0.03] transition">
+          <td class="px-4 py-3.5">
+            <div class="flex items-center gap-2">
+              <span class="font-semibold text-slate-100">${escapeHtml(m.name)}</span>
+              <span class="px-2 py-0.5 rounded bg-slate-800/90 text-[11px] font-mono text-emerald-300 border border-white/5">${escapeHtml(uid)}</span>
             </div>
+            <div class="text-xs text-slate-400 mt-0.5">${escapeHtml(m.email || 'No email')}</div>
+          </td>
+          <td class="px-4 py-3.5 text-sm text-slate-200 whitespace-nowrap">${escapeHtml(m.phone || '—')}</td>
+          <td class="px-4 py-3.5 whitespace-nowrap">
+            <span class="text-xs font-medium px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 border border-white/10">${escapeHtml(plan)}</span>
+          </td>
+          <td class="px-4 py-3.5 text-xs text-slate-300 whitespace-nowrap">${datesCell}</td>
+          <td class="px-4 py-3.5 whitespace-nowrap">${getStatusBadgeHtml(effStatus)}</td>
+          <td class="px-4 py-3.5">
+            <div class="flex flex-wrap items-center justify-end gap-1.5">${actionsCell}</div>
           </td>
         </tr>`;
     })

@@ -40,7 +40,7 @@
             <h1 class="text-base font-bold text-white leading-tight truncate">Unique Gym</h1>
             <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/35">Owner</span>
           </div>
-          <p id="owner-header-sub" class="text-[11px] text-emerald-400/90 font-medium truncate">Gagan's Mobile Console · v2.0</p>
+          <p id="owner-header-sub" class="text-[11px] text-emerald-400/90 font-medium truncate">Gagan's Mobile Console · v2.0.1</p>
         </div>
       </div>
 
@@ -577,6 +577,55 @@
         <div class="flex gap-2 pt-1">
           <button type="button" data-close-modal="modal-owner-delete" class="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300">Cancel</button>
           <button id="btn-submit-delete" type="submit" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white">Delete Permanently</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. OWNER-ONLY APPROVE PENDING REGISTRATION MODAL -->
+  <div id="modal-owner-approve" class="modal-overlay hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm items-end sm:items-center justify-center p-4">
+    <div class="glass-card rounded-3xl w-full max-w-md p-5 space-y-4 border-emerald-500/40 fade-in">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">Approve &amp; Activate Member</h3>
+          <p id="oap-member-label" class="text-xs text-emerald-400 mt-0.5"></p>
+        </div>
+        <button type="button" data-close-modal="modal-owner-approve" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+      <div id="oap-member-meta" class="text-[11px] text-slate-300 bg-[#090D16]/85 border border-white/10 rounded-xl p-3 space-y-1"></div>
+      <form id="form-owner-approve" class="space-y-3.5">
+        <input id="oap-member-id" type="hidden" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Approved Plan *</label>
+            <select id="oap-plan" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white">
+              <option value="1 Month">1 Month (30d)</option>
+              <option value="3 Months">3 Months (90d)</option>
+              <option value="6 Months">6 Months (180d)</option>
+              <option value="1 Year">1 Year (365d)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Fee Received (₹) *</label>
+            <input id="oap-amount" type="number" min="0" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Start Date *</label>
+            <input id="oap-join-date" type="date" required class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Payment Mode *</label>
+            <select id="oap-method" class="w-full px-3 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-xs text-white">
+              <option value="Cash">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="Card">Card</option>
+            </select>
+          </div>
+        </div>
+        <p id="oap-preview-text" class="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2"></p>
+        <div class="flex gap-2 pt-1">
+          <button type="button" data-close-modal="modal-owner-approve" class="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300">Cancel</button>
+          <button id="btn-submit-oap" type="submit" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">Approve &amp; Activate</button>
         </div>
       </form>
     </div>

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https:;" />
-  <title>Unique Gym Management System v2.0</title>
+  <title>Unique Gym Management System v2.0.1</title>
   <link rel="stylesheet" href="./css/tailwind.css" />
 </head>
 <body class="bg-[#090D16] text-slate-100 h-screen overflow-hidden flex">
@@ -20,7 +20,7 @@
       </div>
       <div class="min-w-0">
         <h1 class="text-base font-extrabold tracking-tight text-white truncate">Unique Gym</h1>
-        <p class="text-xs text-emerald-400 font-medium truncate">Owner: Gagan · v2.0</p>
+        <p class="text-xs text-emerald-400 font-medium truncate">Owner: Gagan · v2.0.1</p>
       </div>
     </div>
 
@@ -101,7 +101,7 @@
 
     <!-- Footer Info -->
     <div class="p-4 border-t border-white/[0.08] bg-[#090D16]/70 text-xs text-slate-400">
-      <div class="font-semibold text-slate-200">Unique Gym Pro v2.0.0</div>
+      <div class="font-semibold text-slate-200">Unique Gym Pro v2.0.1</div>
       <div class="mt-0.5 text-slate-500">Google Sheets · Auto-Sync</div>
     </div>
   </aside>
@@ -267,9 +267,9 @@
               <thead class="bg-[#090D16]/75 text-xs uppercase tracking-wider text-slate-400">
                 <tr>
                   <th class="px-4 py-3.5 font-semibold">Member &amp; Unique ID</th>
-                  <th class="px-4 py-3.5 font-semibold">Phone</th>
-                  <th class="px-4 py-3.5 font-semibold">Plan</th>
-                  <th class="px-4 py-3.5 font-semibold">Join Date</th>
+                  <th class="px-4 py-3.5 font-semibold">Phone &amp; Email</th>
+                  <th class="px-4 py-3.5 font-semibold">Selected Plan</th>
+                  <th class="px-4 py-3.5 font-semibold">Submitted Date</th>
                   <th class="px-4 py-3.5 font-semibold">Status</th>
                   <th class="px-4 py-3.5 font-semibold text-right">Actions</th>
                 </tr>
@@ -1071,6 +1071,83 @@
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" data-close-modal="modal-owner-edit-attendance" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300">Cancel</button>
           <button id="btn-submit-oea" type="submit" class="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950">Save Date/Time</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 8. Owner Approve Pending Registration Modal -->
+  <div id="modal-owner-approve" class="modal-backdrop hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm items-center justify-center p-4">
+    <div class="glass-card border-emerald-500/40 rounded-2xl w-full max-w-lg overflow-hidden fade-in">
+      <div class="px-6 py-4 border-b border-white/10 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">Approve Pending Registration</h3>
+          <p id="oap-member-title" class="text-xs text-emerald-300 mt-0.5"></p>
+        </div>
+        <button type="button" data-close-modal="modal-owner-approve" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+      <form id="form-owner-approve" class="p-6 space-y-4">
+        <input id="oap-member-id" type="hidden" />
+        <div id="oap-member-details" class="text-xs text-slate-300 bg-[#090D16]/85 border border-white/10 rounded-xl p-3.5 space-y-1"></div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Approved Plan *</label>
+            <select id="oap-plan" required class="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-sm text-white">
+              <option value="1 Month">1 Month (+30d)</option>
+              <option value="3 Months">3 Months (+90d)</option>
+              <option value="6 Months">6 Months (+180d)</option>
+              <option value="1 Year">1 Year (+365d)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Initial Fee (₹) *</label>
+            <input id="oap-amount" type="number" min="0" required class="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Start Date *</label>
+            <input id="oap-join-date" type="date" required class="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Payment Mode *</label>
+            <select id="oap-method" class="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-white/10 text-sm text-white">
+              <option value="Cash">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="Card">Card</option>
+            </select>
+          </div>
+          <div class="col-span-2">
+            <label class="block text-xs font-medium text-amber-300 mb-1">Owner PIN (Required) *</label>
+            <input id="oap-pin" type="password" required autocomplete="off" placeholder="Enter Gagan's Owner PIN"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-amber-500/40 text-sm text-white" />
+          </div>
+        </div>
+        <p id="oap-preview" class="text-xs text-emerald-200 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3"></p>
+        <div class="flex justify-end gap-2">
+          <button type="button" data-close-modal="modal-owner-approve" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300">Cancel</button>
+          <button id="btn-submit-oap" type="submit" class="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950">Approve &amp; Activate</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 9. Owner Reject Pending Registration Modal -->
+  <div id="modal-owner-reject" class="modal-backdrop hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm items-center justify-center p-4">
+    <div class="glass-card border-rose-500/40 rounded-2xl w-full max-w-md overflow-hidden fade-in">
+      <div class="px-6 py-4 border-b border-white/10 flex items-center justify-between">
+        <h3 class="text-base font-bold text-rose-300">Reject Pending Registration</h3>
+        <button type="button" data-close-modal="modal-owner-reject" class="text-slate-400 hover:text-white text-xl leading-none">×</button>
+      </div>
+      <form id="form-owner-reject" class="p-6 space-y-4">
+        <input id="orj-member-id" type="hidden" />
+        <p id="orj-warning" class="text-xs text-rose-100 bg-rose-500/10 border border-rose-500/35 rounded-xl p-3.5 leading-relaxed"></p>
+        <div>
+          <label class="block text-xs font-semibold text-rose-300 mb-1.5">Verify with Owner PIN *</label>
+          <input id="orj-pin" type="password" required autocomplete="off" placeholder="Enter Gagan's Owner PIN"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-[#090D16] border border-rose-500/40 text-sm text-white focus:outline-none focus:border-rose-400" />
+        </div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" data-close-modal="modal-owner-reject" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300">Cancel</button>
+          <button id="btn-submit-orj" type="submit" class="px-5 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white">Reject &amp; Remove</button>
         </div>
       </form>
     </div>

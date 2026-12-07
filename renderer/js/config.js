@@ -1,5 +1,5 @@
 export const APP_CONFIG = {
-  APP_VERSION: '2.0.0',
+  APP_VERSION: '2.0.1',
   GYM_NAME: 'Unique Gym',
   OWNER_NAME: 'Gagan',
   DEFAULT_COUNTRY_CODE: '91',

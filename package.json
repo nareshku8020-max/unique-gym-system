@@ -1,6 +1,6 @@
 {
   "name": "unique-gym-management-system",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Unique Gym Management System (Owner: Gagan) — Windows Desktop App (Electron) + Member Mobile PWA + Owner Mobile PWA",
   "main": "main.js",
   "author": "Gagan - Unique Gym",

@@ -1,11 +1,12 @@
 import { api, fetchAllFromUrl } from './api.js';
 import { getSavedRawApiInput, resolveApiUrl, saveApiUrl } from './config.js';
-import { findAttendanceById, findMemberById, state } from './state.js';
+import { findAttendanceById, findMemberById, findPendingById, state } from './state.js';
 import {
   addDaysToISO,
   buildWhatsAppTemplate,
   calculateExpiryDate,
   debounce,
+  escapeHtml,
   formatCurrency,
   formatDisplayDate,
   formatWhatsAppPhone,
@@ -150,7 +151,7 @@ function setDbStatusBox(el, text, kind) {
 
 export function suggestNextLocalUniqueId() {
   let max = 1000;
-  state.members.forEach((m) => {
+  [...state.members, ...(state.pendingRequests || [])].forEach((m) => {
     const match = String(m.uniqueId || m.memberId || '').match(/^UG-(\d+)$/i);
     if (match) {
       const n = parseInt(match[1], 10);
@@ -233,7 +234,7 @@ export const checkAddMemberUniqueIdLive = debounce(async () => {
     statusEl.className = 'text-[11px] text-amber-300 mt-1';
     return;
   }
-  const takenLocal = state.members.some(
+  const takenLocal = [...state.members, ...(state.pendingRequests || [])].some(
     (m) => String(m.uniqueId || m.memberId || '').toUpperCase() === raw
   );
   if (takenLocal) {
@@ -594,5 +595,132 @@ export async function handleOwnerEditAttendanceSubmit(e) {
     showToast(err.message || 'Invalid Owner PIN or update failed.', 'error');
   } finally {
     if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+/* ================= 8. OWNER APPROVE PENDING MODAL ================= */
+
+export function openApprovePendingModal(memberId) {
+  const pending = findPendingById(memberId) || findMemberById(memberId);
+  if (!pending) {
+    showToast('Pending registration not found.', 'error');
+    return;
+  }
+
+  const uid = pending.uniqueId || pending.memberId;
+  const plan = ['1 Month', '3 Months', '6 Months', '1 Year'].includes(pending.plan) ? pending.plan : '1 Month';
+  const today = getTodayISO();
+
+  document.getElementById('oap-member-id').value = uid;
+  document.getElementById('oap-member-title').textContent = `${pending.name} (${uid})`;
+  const detailsEl = document.getElementById('oap-member-details');
+  if (detailsEl) {
+    detailsEl.innerHTML = `
+      <div><strong class="text-slate-100">Phone:</strong> ${escapeHtml(pending.phone || '—')} · <strong class="text-slate-100">Email:</strong> ${escapeHtml(pending.email || '—')}</div>
+      <div><strong class="text-slate-100">Requested Plan:</strong> ${escapeHtml(pending.plan || '1 Month')} · <strong class="text-slate-100">Submitted:</strong> ${escapeHtml(formatDisplayDate(pending.submittedAt || pending.joinDate || today))}</div>`;
+  }
+  document.getElementById('oap-plan').value = plan;
+  document.getElementById('oap-join-date').value = today;
+  document.getElementById('oap-amount').value = String(getPlanFee(plan, state.settings));
+  document.getElementById('oap-method').value = 'Cash';
+  document.getElementById('oap-pin').value = state.sessionOwnerPin || '';
+
+  updateApprovePendingPreview();
+  openModal('modal-owner-approve');
+}
+
+export function updateApprovePendingPreview() {
+  const plan = document.getElementById('oap-plan')?.value || '1 Month';
+  const joinDate = document.getElementById('oap-join-date')?.value || getTodayISO();
+  const expiryDate = calculateExpiryDate(joinDate, plan);
+  const days = getPlanDays(plan);
+  const previewEl = document.getElementById('oap-preview');
+  if (previewEl) {
+    previewEl.textContent = `Moves member to Active (${formatDisplayDate(joinDate)} → ${formatDisplayDate(expiryDate)}, +${days}d), preserves their Unique ID & Password, logs payment, adds welcome notification & sends approval email.`;
+  }
+}
+
+export async function handleApprovePendingSubmit(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btn-submit-oap');
+  const memberId = document.getElementById('oap-member-id')?.value.trim();
+  const plan = normalizePlanName(document.getElementById('oap-plan')?.value);
+  const joinDate = document.getElementById('oap-join-date')?.value || getTodayISO();
+  const expiryDate = calculateExpiryDate(joinDate, plan);
+  const amount = Number(document.getElementById('oap-amount')?.value) || 0;
+  const method = document.getElementById('oap-method')?.value || 'Cash';
+  const ownerPin = document.getElementById('oap-pin')?.value.trim();
+
+  if (!ownerPin) {
+    showToast('Owner PIN is required to approve a registration.', 'warning');
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api.approveMember({
+      ownerPin,
+      memberId,
+      plan,
+      joinDate,
+      expiryDate,
+      amount,
+      method,
+    });
+    state.sessionOwnerPin = ownerPin;
+    closeModal('modal-owner-approve');
+    showToast(
+      `Approved & activated (${res.uniqueId || memberId}) until ${formatDisplayDate(res.expiryDate)}!${res.paymentId ? ' Receipt ' + res.paymentId : ''}${res.emailSent ? ' · Email sent' : ''}`,
+      'success'
+    );
+    await syncDataCallback();
+  } catch (err) {
+    if (/Invalid Owner PIN/i.test(err.message || '')) state.sessionOwnerPin = '';
+    showToast(err.message || 'Approval failed.', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+/* ================= 9. OWNER REJECT PENDING MODAL ================= */
+
+export function openRejectPendingModal(memberId) {
+  const pending = findPendingById(memberId) || findMemberById(memberId);
+  if (!pending) {
+    showToast('Pending registration not found.', 'error');
+    return;
+  }
+
+  const uid = pending.uniqueId || pending.memberId;
+  document.getElementById('orj-member-id').value = uid;
+  document.getElementById('orj-warning').textContent =
+    `Reject pending registration for ${pending.name} (${uid} · ${pending.phone}${pending.email ? ' · ' + pending.email : ''} · Plan: ${pending.plan})? This removes the pending request cleanly and frees up their Phone Number and Unique Member ID if they register again later.`;
+  document.getElementById('orj-pin').value = state.sessionOwnerPin || '';
+  openModal('modal-owner-reject');
+}
+
+export async function handleRejectPendingSubmit(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btn-submit-orj');
+  const memberId = document.getElementById('orj-member-id')?.value.trim();
+  const ownerPin = document.getElementById('orj-pin')?.value.trim();
+
+  if (!ownerPin) {
+    showToast('Owner PIN is required to reject a pending registration.', 'warning');
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api.rejectMember({ ownerPin, memberId });
+    state.sessionOwnerPin = ownerPin;
+    closeModal('modal-owner-reject');
+    showToast(res.message || 'Pending registration rejected and removed.', 'info');
+    await syncDataCallback();
+  } catch (err) {
+    if (/Invalid Owner PIN/i.test(err.message || '')) state.sessionOwnerPin = '';
+    showToast(err.message || 'Reject failed.', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }

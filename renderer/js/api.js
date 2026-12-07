@@ -27,6 +27,24 @@ function normalizeMember(raw, index) {
   };
 }
 
+function normalizePending(raw, index) {
+  const uid = String(pick(raw, 'uniqueId', 'UniqueID', 'memberId', 'MemberID', 'pendingId', 'id') || `PEND-${index + 1}`).trim();
+  return {
+    pendingId: String(pick(raw, 'pendingId', 'PendingID', 'id') || uid).trim(),
+    memberId: uid,
+    uniqueId: uid,
+    name: String(pick(raw, 'name', 'Name', 'fullName', 'FullName') || '').trim(),
+    phone: String(pick(raw, 'phone', 'Phone', 'mobile', 'Mobile') || '').trim(),
+    email: String(pick(raw, 'email', 'Email') || '').trim(),
+    plan: normalizePlanName(pick(raw, 'plan', 'Plan', 'membershipPlan')),
+    submittedAt: normalizeDateISO(pick(raw, 'submittedAt', 'SubmittedAt', 'joinDate', 'JoinDate')),
+    joinDate: '',
+    expiryDate: '',
+    status: 'Pending',
+    hasPassword: Boolean(raw.hasPassword),
+  };
+}
+
 function normalizePayment(raw, index) {
   return {
     paymentId: String(pick(raw, 'paymentId', 'PaymentID', 'PaymentId', 'id', 'ID') || `PAY-${index + 1}`).trim(),
@@ -118,8 +136,20 @@ export async function fetchAllFromUrl(apiUrl) {
     throw new Error('Unexpected response format. Expected { members, payments, attendance, settings }.');
   }
 
+  const allNormalizedMembers = (data.members || []).map(normalizeMember);
+  const legacyPending = allNormalizedMembers
+    .filter((m) => String(m.status || '').trim().toLowerCase() === 'pending')
+    .map(normalizePending);
+  const nonPendingMembers = allNormalizedMembers.filter(
+    (m) => String(m.status || '').trim().toLowerCase() !== 'pending'
+  );
+  const normalizedPending = Array.isArray(data.pendingRequests)
+    ? data.pendingRequests.map(normalizePending)
+    : legacyPending;
+
   return {
-    members: (data.members || []).map(normalizeMember),
+    members: nonPendingMembers,
+    pendingRequests: normalizedPending,
     payments: (data.payments || []).map(normalizePayment),
     attendance: (data.attendance || []).map(normalizeAttendance),
     reminderLogs: Array.isArray(data.reminderLogs) ? data.reminderLogs : [],

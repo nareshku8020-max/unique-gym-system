@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = '2.0.0';
+  const APP_VERSION = '2.0.1';
   const STORAGE_API_KEY = 'unique_gym_owner_api_url';
   const STORAGE_PIN_KEY = 'unique_gym_owner_pin_session';
   const STORAGE_CACHE_KEY = 'unique_gym_owner_dash_cache_v2';
@@ -28,6 +28,7 @@
   let state = {
     kpis: { totalMembers: 0, activeMembers: 0, expiringSoon: 0, expiredMembers: 0, pendingRequests: 0, monthlyCollection: 0 },
     members: [],
+    pendingRequests: [],
     payments: [],
     attendance: [],
     settings: { ...DEFAULT_SETTINGS },
@@ -259,6 +260,21 @@
     return state.members.find((m) => String(m.uniqueId || m.memberId || '').toUpperCase() === needle) || null;
   }
 
+  function findPending(id) {
+    const needle = String(id || '').trim().toUpperCase();
+    return (
+      (state.pendingRequests || []).find(
+        (p) =>
+          String(p.uniqueId || p.memberId || '').toUpperCase() === needle ||
+          String(p.pendingId || '').toUpperCase() === needle
+      ) || null
+    );
+  }
+
+  function getPendingList() {
+    return Array.isArray(state.pendingRequests) ? state.pendingRequests : [];
+  }
+
   /* ==================== SYNC & AUTH ==================== */
 
   function showWorkspace(authenticated) {
@@ -278,9 +294,15 @@
 
     try {
       const data = await apiPost({ action: 'getOwnerDashboard', ownerPin, requirePin: true });
+      const rawMembers = Array.isArray(data.members) ? data.members : [];
+      const legacyPending = rawMembers.filter((m) => getEffectiveStatus(m) === 'Pending');
+      const isolatedMembers = rawMembers.filter((m) => getEffectiveStatus(m) !== 'Pending');
+      const incomingPending = Array.isArray(data.pendingRequests) ? data.pendingRequests : legacyPending;
+
       state = {
         kpis: data.kpis || state.kpis,
-        members: data.members || [],
+        members: isolatedMembers,
+        pendingRequests: incomingPending,
         payments: data.payments || [],
         attendance: data.attendance || [],
         settings: { ...DEFAULT_SETTINGS, ...(data.settings || {}) },
@@ -403,15 +425,15 @@
     setText('owner-open-detail', open.detail);
 
     const k = state.kpis || {};
+    const pending = getPendingList();
     setText('okpi-total', k.totalMembers ?? state.members.length);
     setText('okpi-active', k.activeMembers ?? 0);
     setText('okpi-expiring', k.expiringSoon ?? 0);
     setText('okpi-expired', k.expiredMembers ?? 0);
-    setText('okpi-pending', k.pendingRequests ?? 0);
+    setText('okpi-pending', pending.length);
     setText('okpi-collection', formatCurrency(k.monthlyCollection ?? 0));
 
-    // Pending approvals
-    const pending = state.members.filter((m) => getEffectiveStatus(m) === 'Pending');
+    // Pending approvals (Name, Unique Member ID, Phone, Email, Selected Plan, Submission Date)
     setText('dash-pending-pill', pending.length);
     const pendingBox = document.getElementById('owner-dash-pending');
     if (pendingBox) {
@@ -421,18 +443,23 @@
         pendingBox.innerHTML = pending
           .map((m) => {
             const uid = m.uniqueId || m.memberId;
+            const subDate = formatDisplayDate(m.submittedAt || m.joinDate || '');
             return `
-              <div class="p-3 rounded-xl bg-[#090D16]/85 border border-white/10 space-y-2.5">
+              <div class="p-3.5 rounded-xl bg-[#090D16]/85 border border-amber-500/25 space-y-2.5">
                 <div class="flex items-start justify-between gap-2">
-                  <div class="min-w-0">
-                    <div class="text-sm font-bold text-white truncate">${escapeHtml(m.name)}</div>
-                    <div class="text-[11px] text-slate-400 font-mono">${escapeHtml(uid)} · ${escapeHtml(m.phone)}</div>
-                    <div class="text-[11px] text-emerald-400 mt-0.5">${escapeHtml(m.plan)} · ${formatCurrency(getPlanFee(m.plan))}</div>
+                  <div class="min-w-0 space-y-0.5">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="text-sm font-bold text-white truncate">${escapeHtml(m.name)}</span>
+                      <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-emerald-300">${escapeHtml(uid)}</span>
+                    </div>
+                    <div class="text-[11px] text-slate-300">${escapeHtml(m.phone || '—')}${m.email ? ' · ' + escapeHtml(m.email) : ''}</div>
+                    <div class="text-[11px] text-emerald-400 font-semibold">${escapeHtml(m.plan)} · ${formatCurrency(getPlanFee(m.plan))}</div>
+                    <div class="text-[10px] text-slate-400">Submitted: ${escapeHtml(subDate)}</div>
                   </div>
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/35">Pending</span>
+                  <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/35">Pending</span>
                 </div>
                 <div class="flex gap-2">
-                  <button type="button" data-oaction="approve" data-id="${escapeHtml(uid)}"
+                  <button type="button" data-oaction="open-approve" data-id="${escapeHtml(uid)}"
                     class="flex-1 py-2 rounded-lg text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
                     Approve &amp; Activate
                   </button>
@@ -491,13 +518,18 @@
 
   function renderMembersTab() {
     const q = memberSearch.trim().toLowerCase();
-    const filtered = state.members.filter((m) => {
-      const eff = getEffectiveStatus(m);
-      const left = daysUntil(m.expiryDate);
-      if (memberFilter === 'Expiring') {
-        if (!(eff === 'Active' && left !== null && left >= 0 && left <= 5)) return false;
-      } else if (memberFilter !== 'All' && eff !== memberFilter) {
-        return false;
+    const isPendingFilter = memberFilter === 'Pending';
+    const sourceList = isPendingFilter ? getPendingList() : state.members;
+
+    const filtered = sourceList.filter((m) => {
+      if (!isPendingFilter) {
+        const eff = getEffectiveStatus(m);
+        const left = daysUntil(m.expiryDate);
+        if (memberFilter === 'Expiring') {
+          if (!(eff === 'Active' && left !== null && left >= 0 && left <= 5)) return false;
+        } else if (memberFilter !== 'All' && eff !== memberFilter) {
+          return false;
+        }
       }
       if (q) {
         const hay = `${m.name} ${m.uniqueId || m.memberId} ${m.phone} ${m.email}`.toLowerCase();
@@ -506,20 +538,27 @@
       return true;
     });
 
-    setText('owner-members-count', `Showing ${filtered.length} of ${state.members.length} members`);
+    setText(
+      'owner-members-count',
+      isPendingFilter
+        ? `Showing ${filtered.length} of ${sourceList.length} pending requests`
+        : `Showing ${filtered.length} of ${state.members.length} members`
+    );
     const list = document.getElementById('owner-members-list');
     if (!list) return;
 
     if (filtered.length === 0) {
-      list.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-xs text-slate-400">No members match your filter.</div>`;
+      list.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-xs text-slate-400">${
+        isPendingFilter ? 'No pending registration requests.' : 'No members match your filter.'
+      }</div>`;
       return;
     }
 
     list.innerHTML = filtered
       .map((m) => {
         const uid = m.uniqueId || m.memberId;
-        const eff = getEffectiveStatus(m);
-        const left = daysUntil(m.expiryDate);
+        const eff = isPendingFilter ? 'Pending' : getEffectiveStatus(m);
+        const left = eff === 'Pending' ? null : daysUntil(m.expiryDate);
         const isExpiring = eff === 'Active' && left !== null && left >= 0 && left <= 5;
         const badgeText = isExpiring ? `${left === 0 ? 'Today' : left + 'd left'}` : eff;
         const badgeCls =
@@ -528,8 +567,13 @@
             : isExpiring
             ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
             : eff === 'Pending'
-            ? 'bg-sky-500/15 text-sky-300 border-sky-500/35'
+            ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
             : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35';
+
+        const subLine =
+          eff === 'Pending'
+            ? `${escapeHtml(m.plan)} (${formatCurrency(getPlanFee(m.plan))}) · Submitted <strong class="text-white">${formatDisplayDate(m.submittedAt || m.joinDate)}</strong>`
+            : `${escapeHtml(m.plan)} · Valid till <strong class="text-white">${formatDisplayDate(m.expiryDate)}</strong>`;
 
         return `
           <div class="glass-card rounded-2xl p-4 space-y-3">
@@ -540,9 +584,7 @@
                   <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-emerald-300">${escapeHtml(uid)}</span>
                 </div>
                 <div class="text-xs text-slate-400 mt-0.5">${escapeHtml(m.phone)}${m.email ? ' · ' + escapeHtml(m.email) : ''}</div>
-                <div class="text-[11px] text-slate-300 mt-1">
-                  ${escapeHtml(m.plan)} · Valid till <strong class="text-white">${formatDisplayDate(m.expiryDate)}</strong>
-                </div>
+                <div class="text-[11px] text-slate-300 mt-1">${subLine}</div>
               </div>
               <span class="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold border ${badgeCls}">${escapeHtml(badgeText)}</span>
             </div>
@@ -550,17 +592,13 @@
             <div class="flex flex-wrap gap-1.5 pt-2 border-t border-white/10">
               ${
                 eff === 'Pending'
-                  ? `<button type="button" data-oaction="approve" data-id="${escapeHtml(uid)}" class="flex-1 py-2 px-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950">Approve</button>`
-                  : `<button type="button" data-oaction="open-renew" data-id="${escapeHtml(uid)}" class="flex-1 py-2 px-2.5 rounded-xl text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">Renew</button>`
+                  ? `<button type="button" data-oaction="open-approve" data-id="${escapeHtml(uid)}" class="flex-1 py-2 px-2.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950">Approve</button>
+                     <button type="button" data-oaction="wa-single" data-id="${escapeHtml(uid)}" class="py-2 px-3 rounded-xl text-xs font-semibold bg-green-600/20 text-green-300 border border-green-500/30">WhatsApp</button>
+                     <button type="button" data-oaction="reject" data-id="${escapeHtml(uid)}" class="py-2 px-3 rounded-xl text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">Reject</button>`
+                  : `<button type="button" data-oaction="open-renew" data-id="${escapeHtml(uid)}" class="flex-1 py-2 px-2.5 rounded-xl text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">Renew</button>
+                     <button type="button" data-oaction="wa-single" data-id="${escapeHtml(uid)}" class="py-2 px-3 rounded-xl text-xs font-semibold bg-green-600/20 text-green-300 border border-green-500/30">WhatsApp</button>
+                     <button type="button" data-oaction="open-delete" data-id="${escapeHtml(uid)}" class="py-2 px-3 rounded-xl text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">Delete</button>`
               }
-              <button type="button" data-oaction="wa-single" data-id="${escapeHtml(uid)}"
-                class="py-2 px-3 rounded-xl text-xs font-semibold bg-green-600/20 text-green-300 border border-green-500/30">
-                WhatsApp
-              </button>
-              <button type="button" data-oaction="open-delete" data-id="${escapeHtml(uid)}"
-                class="py-2 px-3 rounded-xl text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
-                Delete
-              </button>
             </div>
           </div>`;
       })
@@ -785,31 +823,82 @@
     }
   }
 
-  async function handleApprovePending(memberId) {
-    const m = findMember(memberId);
-    if (!m) return;
-    const fee = getPlanFee(m.plan);
+  function openApproveModal(memberId) {
+    const m = findPending(memberId) || findMember(memberId);
+    if (!m) {
+      showToast('Pending registration not found.', 'error');
+      return;
+    }
+    const uid = m.uniqueId || m.memberId;
+    const plan = ['1 Month', '3 Months', '6 Months', '1 Year'].includes(m.plan) ? m.plan : '1 Month';
+    const today = getTodayISO();
+
+    setVal('oap-member-id', uid);
+    setText('oap-member-label', `${m.name} (${uid})`);
+    const metaEl = document.getElementById('oap-member-meta');
+    if (metaEl) {
+      metaEl.innerHTML = `
+        <div><strong>Phone:</strong> ${escapeHtml(m.phone || '—')} · <strong>Email:</strong> ${escapeHtml(m.email || '—')}</div>
+        <div><strong>Requested Plan:</strong> ${escapeHtml(m.plan)} · <strong>Submitted:</strong> ${escapeHtml(formatDisplayDate(m.submittedAt || m.joinDate || today))}</div>`;
+    }
+    setVal('oap-plan', plan);
+    setVal('oap-join-date', today);
+    setVal('oap-amount', getPlanFee(plan));
+    setVal('oap-method', 'Cash');
+    updateApprovePreview();
+    openModal('modal-owner-approve');
+  }
+
+  function updateApprovePreview() {
+    const plan = document.getElementById('oap-plan')?.value || '1 Month';
+    const joinDate = document.getElementById('oap-join-date')?.value || getTodayISO();
+    const days = getPlanDays(plan);
+    const expiryDate = addDays(joinDate, days);
+    setText(
+      'oap-preview-text',
+      `Will activate from ${formatDisplayDate(joinDate)} → ${formatDisplayDate(expiryDate)} (+${days}d), log initial payment, add dashboard notice & email confirmation.`
+    );
+  }
+
+  async function handleApproveModalSubmit(e) {
+    e.preventDefault();
+    const memberId = document.getElementById('oap-member-id')?.value.trim();
+    const plan = document.getElementById('oap-plan')?.value || '1 Month';
+    const joinDate = document.getElementById('oap-join-date')?.value || getTodayISO();
+    const expiryDate = addDays(joinDate, getPlanDays(plan));
+    const amount = Number(document.getElementById('oap-amount')?.value) || 0;
+    const method = document.getElementById('oap-method')?.value || 'Cash';
+
+    const btn = document.getElementById('btn-submit-oap');
+    if (btn) btn.disabled = true;
     try {
-      showToast(`Approving ${m.name}...`, 'info');
-      await apiPost({
+      const res = await apiPost({
         action: 'approveMember',
         ownerPin,
-        memberId: m.uniqueId || m.memberId,
-        plan: m.plan,
-        amount: fee,
-        method: 'Cash',
+        memberId,
+        plan,
+        joinDate,
+        expiryDate,
+        amount,
+        method,
       });
-      showToast(`${m.name} activated & ₹${fee} payment logged!`, 'success');
+      closeModal('modal-owner-approve');
+      showToast(
+        `Approved & activated (${res.uniqueId || memberId})! Valid till ${formatDisplayDate(res.expiryDate)}${res.emailSent ? ' · Email sent' : ''}`,
+        'success'
+      );
       await syncOwnerDashboard({ silent: true });
     } catch (err) {
       showToast(err.message || 'Approval failed.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
   async function handleRejectPending(memberId) {
-    const m = findMember(memberId);
+    const m = findPending(memberId) || findMember(memberId);
     if (!m) return;
-    if (!window.confirm(`Reject and remove pending registration for ${m.name}?`)) return;
+    if (!window.confirm(`Reject and remove pending registration for ${m.name} (${m.uniqueId || m.memberId})? This will free up their Phone Number and Unique ID.`)) return;
     try {
       await apiPost({ action: 'rejectMember', ownerPin, memberId: m.uniqueId || m.memberId });
       showToast(`Rejected ${m.name}'s pending registration.`, 'info');
@@ -1112,6 +1201,12 @@
     document.getElementById('oadd-plan')?.addEventListener('change', (e) => {
       setVal('oadd-amount', getPlanFee(e.target.value));
     });
+    document.getElementById('oap-plan')?.addEventListener('change', (e) => {
+      setVal('oap-amount', getPlanFee(e.target.value));
+      updateApprovePreview();
+    });
+    document.getElementById('oap-join-date')?.addEventListener('change', updateApprovePreview);
+    document.getElementById('form-owner-approve')?.addEventListener('submit', handleApproveModalSubmit);
     document.getElementById('form-owner-add-member')?.addEventListener('submit', handleAddMemberSubmit);
     document.getElementById('form-owner-delete')?.addEventListener('submit', handleDeleteSubmit);
     document.getElementById('form-owner-mobile-settings')?.addEventListener('submit', handleSaveSettings);
@@ -1133,16 +1228,20 @@
       const id = btn.getAttribute('data-id');
       if (action === 'open-renew') openRenewModal(id);
       else if (action === 'open-delete') openDeleteModal(id);
-      else if (action === 'approve') handleApprovePending(id);
+      else if (action === 'open-approve' || action === 'approve') openApproveModal(id);
       else if (action === 'reject') handleRejectPending(id);
       else if (action === 'wa-single') {
-        const m = findMember(id);
+        const m = findMember(id) || findPending(id);
         const phone = m && formatWaPhone(m.phone);
         if (!phone) {
           showToast('Invalid phone number.', 'error');
           return;
         }
-        window.open(`https://wa.me/${phone}?text=${encodeURIComponent(buildReminderMessage(m))}`, '_blank', 'noopener,noreferrer');
+        const msg =
+          getEffectiveStatus(m) === 'Pending'
+            ? `Welcome to ${state.settings.GymName || 'Unique Gym'}, ${m.name}! Your Unique Member ID is ${m.uniqueId || m.memberId}. Please complete payment for your ${m.plan} plan (₹${getPlanFee(m.plan)}) at reception so ${state.settings.OwnerName || 'Gagan'} can approve and activate your account.`
+            : buildReminderMessage(m);
+        window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
       }
     });
 
@@ -1162,7 +1261,13 @@
       try {
         const cached = localStorage.getItem(STORAGE_CACHE_KEY);
         if (cached) {
-          state = JSON.parse(cached);
+          const parsed = JSON.parse(cached);
+          state = {
+            ...state,
+            ...parsed,
+            members: Array.isArray(parsed.members) ? parsed.members : [],
+            pendingRequests: Array.isArray(parsed.pendingRequests) ? parsed.pendingRequests : [],
+          };
           preselectDueMembers();
           renderAll();
         }
